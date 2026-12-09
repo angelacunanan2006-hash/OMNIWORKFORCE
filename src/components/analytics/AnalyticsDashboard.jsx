@@ -112,6 +112,11 @@ export default function AnalyticsDashboard({ authHeader, role, showToast }) {
     return Math.max(1, ...list.map((d) => Number(d.gross) || 0));
   }, [payroll]);
 
+  const maxRunNet = useMemo(() => {
+    const runs = payroll?.runTrend?.runs || [];
+    return Math.max(1, ...runs.map((run) => Number(run.net) || 0));
+  }, [payroll]);
+
   return (
     <section className="analytics-page">
       <div className="analytics-header">
@@ -236,7 +241,12 @@ export default function AnalyticsDashboard({ authHeader, role, showToast }) {
                       role="tab"
                       aria-selected={aiFocus === opt.id}
                       className={`stage-filter-tab ${aiFocus === opt.id ? "active" : ""}`}
-                      onClick={() => setAiFocus(opt.id)}
+                      onClick={() => {
+                        setAiFocus(opt.id);
+                        // A briefing is already on screen: refresh it for the newly selected area
+                        // so the tab and the text always match.
+                        if (aiBrief && opt.id !== aiFocus) runAiBrief(opt.id);
+                      }}
                     >
                       {opt.label}
                     </button>
@@ -252,6 +262,20 @@ export default function AnalyticsDashboard({ authHeader, role, showToast }) {
                 animate={{ opacity: 1, y: 0 }}
                 transition={{ duration: 0.2, ease: EASE_OUT }}
               >
+                <div className="analytics-ai-meta">
+                  <span className="analytics-ai-badge">
+                    {aiBrief.source === "gemini-ai" ? "Gemini AI analysis" : "Statistical engine"}
+                  </span>
+                  <span>
+                    {(focusOptions.find((opt) => opt.id === aiBrief.focus) || focusOptions[0]).label}
+                  </span>
+                  {aiBrief.generatedAt && (
+                    <span>
+                      {new Date(aiBrief.generatedAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
+                    </span>
+                  )}
+                  {aiLoading && <span>Refreshing…</span>}
+                </div>
                 <p className="analytics-ai-summary">{aiBrief.summary}</p>
                 <div className="analytics-ai-columns">
                   <div>
@@ -271,6 +295,16 @@ export default function AnalyticsDashboard({ authHeader, role, showToast }) {
                     </ul>
                   </div>
                 </div>
+                {Array.isArray(aiBrief.caveats) && aiBrief.caveats.length > 0 && (
+                  <div className="analytics-ai-caveats" role="note">
+                    <strong>Data notes</strong>
+                    <ul>
+                      {aiBrief.caveats.map((item, idx) => (
+                        <li key={idx}>{item}</li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
               </motion.div>
             ) : (
               <div className="analytics-ai-empty">
@@ -353,7 +387,10 @@ export default function AnalyticsDashboard({ authHeader, role, showToast }) {
                 <div className="analytics-section-head">
                   <div>
                     <h2>Weighted Candidate Readiness Ranking</h2>
-                    <p>Deterministic 0–100 score combining stage weight, posting alignment, profile completeness, and payroll sync.</p>
+                    <p>
+                      Deterministic 0–100 score = stage (0–50) + posting match (0–20) + profile completeness (0–20) +
+                      payroll sync (0–10). The four numbers under each score show its parts.
+                    </p>
                   </div>
                 </div>
 
@@ -410,6 +447,15 @@ export default function AnalyticsDashboard({ authHeader, role, showToast }) {
                             </td>
                             <td className="analytics-mono-cell">
                               <strong>{row.readinessScore}</strong>/100
+                              {row.scoreBreakdown && (
+                                <div
+                                  className="analytics-cell-sub"
+                                  title={`Stage ${row.scoreBreakdown.stage}/${row.scoreBreakdown.max.stage} + Posting match ${row.scoreBreakdown.posting}/${row.scoreBreakdown.max.posting} + Profile ${row.scoreBreakdown.completeness}/${row.scoreBreakdown.max.completeness} + Payroll sync ${row.scoreBreakdown.sync}/${row.scoreBreakdown.max.sync}`}
+                                >
+                                  {row.scoreBreakdown.stage} + {row.scoreBreakdown.posting} +{" "}
+                                  {row.scoreBreakdown.completeness} + {row.scoreBreakdown.sync}
+                                </div>
+                              )}
                             </td>
                             <td>{row.stage}</td>
                             <td className="analytics-cell-sub">{row.recommendedAction}</td>
@@ -423,14 +469,101 @@ export default function AnalyticsDashboard({ authHeader, role, showToast }) {
             </div>
           )}
 
-          {/* Payroll Statistical Distribution & Z-Score Anomaly Detection (ADMIN & PAYROLL ONLY) */}
+          {/* Referral Force effectiveness ranked by Wilson score lower bound */}
+          {pipeline?.referralAnalytics && (
+            <section className="dash-card analytics-section-card">
+              <div className="analytics-section-head">
+                <div>
+                  <h2>Referral Force Effectiveness</h2>
+                  <p>
+                    Ranks referrers by the <strong>{pipeline.referralAnalytics.method}</strong> of their hire rate.
+                    The reliable rate is what we can be about 95% sure a referrer truly achieves, so one lucky hire
+                    cannot outrank a consistent performer.
+                  </p>
+                </div>
+              </div>
+
+              {pipeline.referralAnalytics.referrers.length === 0 ? (
+                <div className="admin-notice">No referred candidates recorded yet.</div>
+              ) : (
+                <>
+                  <div className="analytics-payroll-stats">
+                    <div>
+                      <span>Active Referrers</span>
+                      <strong>{pipeline.referralAnalytics.referrerCount}</strong>
+                    </div>
+                    <div>
+                      <span>Referred Candidates</span>
+                      <strong>{pipeline.referralAnalytics.totalReferred}</strong>
+                    </div>
+                    <div>
+                      <span>Hired via Referral</span>
+                      <strong>{pipeline.referralAnalytics.totalHired}</strong>
+                    </div>
+                    <div>
+                      <span>Overall Referral Hire Rate</span>
+                      <strong>{pipeline.referralAnalytics.overallHireRatePct}%</strong>
+                    </div>
+                  </div>
+
+                  <div className="table-responsive" style={{ marginTop: 14 }}>
+                    <table>
+                      <thead>
+                        <tr>
+                          <th>Rank</th>
+                          <th>Referrer</th>
+                          <th className="col-right">Referred</th>
+                          <th className="col-right">Hired</th>
+                          <th className="col-right">Raw Rate</th>
+                          <th className="col-right">Reliable Rate (95%)</th>
+                          <th>Evidence</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {pipeline.referralAnalytics.referrers.map((ref) => (
+                          <tr key={ref.referrerId}>
+                            <td className="analytics-mono-cell">
+                              <strong>#{ref.rank}</strong>
+                            </td>
+                            <td>
+                              <strong>{ref.label}</strong>
+                              <div className="analytics-cell-sub">
+                                {ref.inProgress} in progress · {ref.rejected} rejected
+                              </div>
+                            </td>
+                            <td className="col-right analytics-mono-cell">{ref.referred}</td>
+                            <td className="col-right analytics-mono-cell">{ref.hired}</td>
+                            <td className="col-right analytics-mono-cell">{ref.hireRatePct}%</td>
+                            <td className="col-right analytics-mono-cell">
+                              <strong>{ref.reliableRatePct}%</strong>
+                              <div className="analytics-cell-sub">up to {ref.upperBoundPct}%</div>
+                            </td>
+                            <td>
+                              <span className={`analytics-status-text ${ref.referred >= 10 ? "ok" : "warn"}`}>
+                                {ref.referred >= 10 ? "Solid sample" : "Small sample"}
+                              </span>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </>
+              )}
+            </section>
+          )}
+
+          {/* Payroll Statistical Distribution & Multi-Method Anomaly Detection (ADMIN & PAYROLL ONLY) */}
           {payroll && (
             <section className="dash-card analytics-section-card">
               <div className="analytics-section-head">
                 <div>
-                  <h2>Payroll Statistical Analysis &amp; Z-Score Anomaly Detection</h2>
+                  <h2>Payroll Statistical Analysis &amp; Multi-Method Anomaly Detection</h2>
                   <p>
-                    Computes mean, median, standard deviation (σ), IQR, and flags records with |z| ≥ 1.5 or pending sync status.
+                    Computes mean, median, standard deviation (σ), and IQR, then flags gross pay when at least 2 of 3
+                    methods agree (Z-score, modified Z/MAD, IQR fence) or when sync is pending. Staff are compared with
+                    their role peer group once it has {payroll.detection?.peerGroupMinSize ?? 5}+ members. A flag means
+                    statistically unusual, not necessarily wrong, so each one explains itself.
                   </p>
                 </div>
                 <div className="stage-filter-tabs" role="tablist" aria-label="Filter payroll anomaly table">
@@ -511,13 +644,14 @@ export default function AnalyticsDashboard({ authHeader, role, showToast }) {
                       <th className="col-right">Gross Pay</th>
                       <th className="col-right">Net Pay</th>
                       <th className="col-right">Z-Score</th>
+                      <th className="col-right">Robust Z (MAD)</th>
                       <th>Algorithm Status</th>
                     </tr>
                   </thead>
                   <tbody>
                     {filteredPayrollRecords.length === 0 ? (
                       <tr>
-                        <td colSpan={6} style={{ textAlign: "center", color: "var(--text-muted)", padding: 20 }}>
+                        <td colSpan={7} style={{ textAlign: "center", color: "var(--text-muted)", padding: 20 }}>
                           No flagged anomalies detected—all records are within expected statistical range.
                         </td>
                       </tr>
@@ -536,10 +670,16 @@ export default function AnalyticsDashboard({ authHeader, role, showToast }) {
                           <td className="col-right analytics-mono-cell">
                             {rec.zScore > 0 ? `+${rec.zScore.toFixed(2)}σ` : `${rec.zScore.toFixed(2)}σ`}
                           </td>
+                          <td className="col-right analytics-mono-cell">
+                            {rec.modifiedZ > 0 ? `+${rec.modifiedZ.toFixed(2)}` : rec.modifiedZ.toFixed(2)}
+                          </td>
                           <td>
                             <span className={`analytics-status-text ${rec.flagged ? "warn" : "ok"}`}>
                               {rec.flag}
                             </span>
+                            <div className="analytics-cell-sub">
+                              {rec.reason || `Within normal range · ${rec.baseline}`}
+                            </div>
                           </td>
                         </tr>
                       ))
@@ -547,6 +687,114 @@ export default function AnalyticsDashboard({ authHeader, role, showToast }) {
                   </tbody>
                 </table>
               </div>
+
+              {payroll.runTrend && (
+                <div className="analytics-run-trend" style={{ marginTop: 22 }}>
+                  <div className="analytics-section-head">
+                    <div>
+                      <h2>Payroll Run Trend &amp; Forecast</h2>
+                      <p>
+                        Net payout per finalized (Paid) run, with a linear-regression forecast and 95% prediction
+                        interval for the next run.
+                      </p>
+                    </div>
+                  </div>
+
+                  {payroll.runTrend.runs.length === 0 ? (
+                    <div className="admin-notice">No paid payroll runs yet, so there is no trend to analyze.</div>
+                  ) : (
+                    <>
+                      <div className="analytics-funnel-list">
+                        {payroll.runTrend.runs.map((run) => (
+                          <div className="analytics-bar-row" key={run.runId}>
+                            <div className="analytics-bar-row-head">
+                              <span>
+                                {run.label} · {run.headcount} payslips
+                              </span>
+                              <strong>
+                                {formatPeso(run.net)} net
+                                {run.netChangePct != null && (
+                                  <span className={`analytics-status-text ${Math.abs(run.netChangePct) >= 10 ? "warn" : "ok"}`}>
+                                    {" "}
+                                    ({run.netChangePct > 0 ? "+" : ""}
+                                    {run.netChangePct}%)
+                                  </span>
+                                )}
+                              </strong>
+                            </div>
+                            <div className="analytics-bar-track">
+                              <AnimatedBarFill
+                                className="analytics-bar-fill emerald"
+                                percent={Math.round((run.net / maxRunNet) * 100)}
+                                delay={0.05}
+                              />
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+
+                      <div className="analytics-stat-footer">
+                        <div>
+                          <span>Next Run Forecast</span>
+                          <strong>
+                            {payroll.runTrend.forecast ? formatPeso(payroll.runTrend.forecast.next) : "Not enough data"}
+                          </strong>
+                          {payroll.runTrend.forecast ? (
+                            <small>
+                              95% range {formatPeso(payroll.runTrend.forecast.low)} –{" "}
+                              {formatPeso(payroll.runTrend.forecast.high)} · {payroll.runTrend.forecast.confidence}{" "}
+                              confidence (R² {payroll.runTrend.forecast.r2}, {payroll.runTrend.forecast.basedOn} runs)
+                            </small>
+                          ) : (
+                            <small>{payroll.runTrend.forecastNote}</small>
+                          )}
+                        </div>
+                        <div>
+                          <span>Payslip Changes ≥ {payroll.runTrend.changeThresholdPct}%</span>
+                          <strong>{payroll.runTrend.flaggedChangeCount}</strong>
+                          {payroll.runTrend.comparedRuns && (
+                            <small>
+                              {payroll.runTrend.comparedRuns.latest} vs {payroll.runTrend.comparedRuns.previous}
+                            </small>
+                          )}
+                        </div>
+                      </div>
+
+                      {payroll.runTrend.employeeChanges.length > 0 && (
+                        <div className="table-responsive" style={{ marginTop: 14 }}>
+                          <table>
+                            <thead>
+                              <tr>
+                                <th>Employee Code</th>
+                                <th className="col-right">Previous Net</th>
+                                <th className="col-right">Latest Net</th>
+                                <th className="col-right">Change</th>
+                              </tr>
+                            </thead>
+                            <tbody>
+                              {payroll.runTrend.employeeChanges.slice(0, 5).map((change) => (
+                                <tr key={change.employeeCode}>
+                                  <td className="analytics-mono-cell">
+                                    <strong>{change.employeeCode}</strong>
+                                  </td>
+                                  <td className="col-right analytics-mono-cell">{formatPeso(change.previousNet)}</td>
+                                  <td className="col-right analytics-mono-cell">{formatPeso(change.latestNet)}</td>
+                                  <td className="col-right analytics-mono-cell">
+                                    <span className={`analytics-status-text ${change.flagged ? "warn" : "ok"}`}>
+                                      {change.changePct > 0 ? "+" : ""}
+                                      {change.changePct}%
+                                    </span>
+                                  </td>
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                        </div>
+                      )}
+                    </>
+                  )}
+                </div>
+              )}
             </section>
           )}
 
@@ -614,7 +862,7 @@ export default function AnalyticsDashboard({ authHeader, role, showToast }) {
                     <div className="analytics-security-item" key={ctrl.name}>
                       <div className="analytics-security-item-head">
                         <strong>{ctrl.name}</strong>
-                        <span className="analytics-status-text ok">{ctrl.status}</span>
+                        <span className={`analytics-status-text ${ctrl.level === "warn" ? "warn" : "ok"}`}>{ctrl.status}</span>
                       </div>
                       <p>{ctrl.detail}</p>
                     </div>

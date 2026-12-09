@@ -2,10 +2,11 @@ import db from "../config/db.js";
 import bcrypt from "bcryptjs";
 import { nextLoginFailureState } from "../services/login-lockout.js";
 import { PASSWORD_RESET_MIN_INTERVAL_MS } from "../services/password-reset.js";
+import { findRecoveryCodeIndex } from "../services/mfa.js";
 
 const User = {
   async getAll() {
-    const { rows } = await db.query("SELECT id, email, role, created_at FROM users");
+    const { rows } = await db.query("SELECT id, email, role, created_at, mfa_enabled FROM users");
     return rows;
   },
 
@@ -150,6 +151,83 @@ const User = {
       "UPDATE users SET failed_login_attempts = 0, locked_until = NULL WHERE id = $1",
       [id]
     );
+  },
+
+  // ---- Multi-factor authentication -------------------------------------------------
+  async getMfaRow(id) {
+    const { rows } = await db.query(
+      `SELECT id, email, role, mfa_enabled, mfa_secret, mfa_last_step, mfa_recovery, locked_until, now() AS database_now
+       FROM users WHERE id = $1`,
+      [id]
+    );
+    return rows[0];
+  },
+
+  // Stores a fresh (still inactive) encrypted seed. Only allowed while MFA is not enabled.
+  async beginMfaEnrollment(id, encryptedSecret) {
+    const { rowCount } = await db.query(
+      "UPDATE users SET mfa_secret = $1, mfa_last_step = 0 WHERE id = $2 AND mfa_enabled = false",
+      [encryptedSecret, id]
+    );
+    return rowCount > 0;
+  },
+
+  async enableMfa(id, step, recoveryEntries) {
+    const { rowCount } = await db.query(
+      `UPDATE users
+       SET mfa_enabled = true, mfa_enabled_at = now(), mfa_last_step = $2, mfa_recovery = $3::jsonb
+       WHERE id = $1 AND mfa_enabled = false AND mfa_secret IS NOT NULL`,
+      [id, step, JSON.stringify(recoveryEntries)]
+    );
+    return rowCount > 0;
+  },
+
+  async disableMfa(id) {
+    await db.query(
+      `UPDATE users
+       SET mfa_enabled = false, mfa_secret = NULL, mfa_last_step = 0,
+           mfa_recovery = '[]'::jsonb, mfa_enabled_at = NULL
+       WHERE id = $1`,
+      [id]
+    );
+  },
+
+  // Atomically marks a TOTP step as used. False means that step (or a later one) was already
+  // used, i.e. a replayed code.
+  async consumeMfaStep(id, step) {
+    const { rowCount } = await db.query(
+      "UPDATE users SET mfa_last_step = $2 WHERE id = $1 AND mfa_last_step < $2",
+      [id, step]
+    );
+    return rowCount > 0;
+  },
+
+  // Verifies a recovery code and removes it in one transaction, so each code works exactly once.
+  async consumeRecoveryCode(id, code) {
+    const client = await db.connect();
+    let open = false;
+    try {
+      await client.query("BEGIN");
+      open = true;
+      const { rows } = await client.query("SELECT mfa_recovery FROM users WHERE id = $1 FOR UPDATE", [id]);
+      const entries = Array.isArray(rows[0]?.mfa_recovery) ? rows[0].mfa_recovery : [];
+      const index = findRecoveryCodeIndex(entries, code);
+      if (index === -1) {
+        await client.query("ROLLBACK");
+        open = false;
+        return { used: false, remaining: entries.length };
+      }
+      const remaining = entries.filter((_, i) => i !== index);
+      await client.query("UPDATE users SET mfa_recovery = $2::jsonb WHERE id = $1", [id, JSON.stringify(remaining)]);
+      await client.query("COMMIT");
+      open = false;
+      return { used: true, remaining: remaining.length };
+    } catch (error) {
+      if (open) await client.query("ROLLBACK");
+      throw error;
+    } finally {
+      client.release();
+    }
   },
 
   async create({ email, role, password }) {

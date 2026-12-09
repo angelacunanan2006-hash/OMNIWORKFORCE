@@ -17,11 +17,15 @@ import payrollRunsRoutes from "../backend/routes/payrollRuns.routes.js";
 import aiAgentRoutes from "../backend/routes/aiAgent.routes.js";
 import humanAgentRoutes from "../backend/routes/humanAgent.routes.js";
 import analyticsRoutes from "../backend/routes/analytics.routes.js";
+import auditRoutes from "../backend/routes/audit.routes.js";
+import { AdaptiveRateLimitStore } from "../backend/services/pg-rate-limit-store.js";
 import { bootstrapDatabase } from "../backend/config/bootstrapDemo.js";
 import { createCorsOptionsDelegate } from "../backend/config/cors.js";
 
 if (!process.env.JWT_SECRET || !process.env.JWT_SECRET.trim()) {
   process.env.JWT_SECRET = crypto.randomBytes(32).toString("hex");
+  // Remember that this secret is random per process, so MFA refuses to encrypt with it.
+  process.env.JWT_SECRET_EPHEMERAL = "1";
 }
 
 let dbReadyPromise = null;
@@ -39,14 +43,19 @@ const app = express();
 app.disable("x-powered-by");
 app.set("trust proxy", 1);
 
+// The Vercel API only ever returns JSON, so it can use the strictest settings:
+// no framing, no scripts, no sub-resources. (server.ts keeps the looser AI Studio
+// iframe settings because that environment embeds the app in a preview frame.)
 app.use(
   helmet({
-    contentSecurityPolicy: false,
-    frameguard: false,
+    contentSecurityPolicy: {
+      directives: { defaultSrc: ["'none'"], frameAncestors: ["'none'"] },
+    },
+    frameguard: { action: "deny" },
     referrerPolicy: { policy: "no-referrer" },
     crossOriginEmbedderPolicy: false,
     crossOriginOpenerPolicy: false,
-    crossOriginResourcePolicy: false,
+    crossOriginResourcePolicy: { policy: "same-origin" },
   })
 );
 app.use(cors(createCorsOptionsDelegate()));
@@ -70,6 +79,8 @@ app.use("/api", async (_req, _res, next) => {
 });
 
 const loginLimiter = rateLimit({
+  store: new AdaptiveRateLimitStore("loginLimiter"),
+  passOnStoreError: true,
   windowMs: 15 * 60 * 1000,
   limit: 30,
   message: { error: "Too many login attempts. Please try again in 15 minutes." },
@@ -79,6 +90,8 @@ const loginLimiter = rateLimit({
 app.use("/api/users/login", loginLimiter);
 
 const captchaLimiter = rateLimit({
+  store: new AdaptiveRateLimitStore("captchaLimiter"),
+  passOnStoreError: true,
   windowMs: 15 * 60 * 1000,
   limit: 60,
   message: { error: "Too many verification requests. Please wait a few minutes and try again." },
@@ -87,8 +100,11 @@ const captchaLimiter = rateLimit({
 });
 app.use("/api/users/captcha", captchaLimiter);
 app.use("/api/users/setup-claim", loginLimiter);
+app.use("/api/users/me/mfa", loginLimiter);
 
 const passwordResetRequestLimiter = rateLimit({
+  store: new AdaptiveRateLimitStore("passwordResetRequestLimiter"),
+  passOnStoreError: true,
   windowMs: 15 * 60 * 1000,
   limit: 5,
   message: { error: "Too many password reset requests. Please try again later." },
@@ -98,6 +114,8 @@ const passwordResetRequestLimiter = rateLimit({
 app.use("/api/users/password/forgot", passwordResetRequestLimiter);
 
 const passwordResetLimiter = rateLimit({
+  store: new AdaptiveRateLimitStore("passwordResetLimiter"),
+  passOnStoreError: true,
   windowMs: 15 * 60 * 1000,
   limit: 10,
   message: { error: "Too many password reset attempts. Please request a new link later." },
@@ -107,6 +125,8 @@ const passwordResetLimiter = rateLimit({
 app.use("/api/users/password/reset", passwordResetLimiter);
 
 const apiLimiter = rateLimit({
+  store: new AdaptiveRateLimitStore("apiLimiter"),
+  passOnStoreError: true,
   windowMs: 15 * 60 * 1000,
   limit: 600,
   standardHeaders: true,
@@ -115,6 +135,8 @@ const apiLimiter = rateLimit({
 app.use("/api", apiLimiter);
 
 const aiAgentLimiter = rateLimit({
+  store: new AdaptiveRateLimitStore("aiAgentLimiter"),
+  passOnStoreError: true,
   windowMs: 15 * 60 * 1000,
   limit: 60,
   message: { error: "Too many AI Agent requests. Please wait a few minutes and try again." },
@@ -134,10 +156,15 @@ app.use("/api/ai-agent", aiAgentLimiter, aiAgentRoutes);
 app.use("/api/human-agent", humanAgentRoutes);
 app.use("/api/analytics", aiAgentLimiter, analyticsRoutes);
 app.use("/api/payroll-runs", payrollRunsRoutes);
+app.use("/api/audit-logs", auditRoutes);
 
 app.use((err, _req, res, _next) => {
   if (err?.type === "entity.too.large" || err?.status === 413) {
     return res.status(413).json({ error: "Uploaded payload is too large. Please keep attachments under 4 MB." });
+  }
+  if (err?.dbUnavailable) {
+    console.error(err.message);
+    return res.status(503).json({ error: "The database is temporarily unavailable. Please try again shortly." });
   }
   if (err?.code === "22P02") {
     return res.status(400).json({ error: "Invalid identifier or field format." });

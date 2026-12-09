@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { purgeBrowserStorage } from "../utils/purgeBrowserStorage";
 
 const API_BASE = "/api";
 
@@ -15,6 +16,25 @@ export default function useAuth(showToast, onLogin) {
   const [role, setRole] = useState("");
   const [loggedInEmail, setLoggedInEmail] = useState("");
   const [token, setToken] = useState(null);
+  // Step 2 of sign-in: the password was right, now we wait for the authenticator code.
+  const [mfaChallenge, setMfaChallenge] = useState(null);
+  // Forced enrolment: this role must turn on two-step sign-in before it gets into the workspace.
+  // The limited token lives here, NOT in `token`, so no screen or socket can use it.
+  const [setupSession, setSetupSession] = useState(null);
+  const [mfaBusy, setMfaBusy] = useState(false);
+
+  const startSession = (newToken, user) => {
+    setMfaChallenge(null);
+    setSetupSession(null);
+    setLoginError("");
+    setPassword("");
+    setToken(newToken);
+    setRole(user.role);
+    setLoggedInEmail(user.email);
+    setLoggedIn(true);
+    onLogin(user.role);
+    showToast(`Welcome back — signed in as ${user.role}.`);
+  };
 
   const handleLogin = async () => {
     setLoginError("");
@@ -46,15 +66,22 @@ export default function useAuth(showToast, onLogin) {
         return;
       }
 
-      const { token: newToken, user } = await res.json();
+      const data = await res.json();
 
-      setLoginError("");
-      setToken(newToken);
-      setRole(user.role);
-      setLoggedInEmail(user.email);
-      setLoggedIn(true);
-      onLogin(user.role);
-      showToast(`Welcome back — signed in as ${user.role}.`);
+      if (data.mfaRequired && data.mfaToken) {
+        // Do not keep the password in memory once it has been accepted.
+        setPassword("");
+        setLoginError("");
+        setMfaChallenge({ token: data.mfaToken });
+        return;
+      }
+      if (data.mfaSetupRequired) {
+        setPassword("");
+        setLoginError("");
+        setSetupSession({ token: data.token, user: data.user });
+        return;
+      }
+      startSession(data.token, data.user);
     } catch {
       setCaptchaToken("");
       setCaptchaResetSignal((signal) => signal + 1);
@@ -64,7 +91,54 @@ export default function useAuth(showToast, onLogin) {
     }
   };
 
+  // Second sign-in step. Pass { code } for an authenticator code or { recoveryCode } for a
+  // single-use recovery code. Resolves to true when the person is signed in.
+  const handleMfaSubmit = async (credentials) => {
+    if (!mfaChallenge || mfaBusy) return false;
+    setMfaBusy(true);
+    setLoginError("");
+    try {
+      const res = await fetch(`${API_BASE}/users/login/mfa`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ mfaToken: mfaChallenge.token, ...credentials }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        const msg = data.error || "Verification failed.";
+        // The 5-minute window ran out: go back to the password step.
+        if (res.status === 401 && /expired/i.test(msg)) {
+          setMfaChallenge(null);
+          setCaptchaResetSignal((signal) => signal + 1);
+        }
+        setLoginError(msg);
+        return false;
+      }
+      startSession(data.token, data.user);
+      return true;
+    } catch {
+      setLoginError("Could not reach the server. Is the backend running?");
+      return false;
+    } finally {
+      setMfaBusy(false);
+    }
+  };
+
+  // Back to the password screen (cancel the code step or the forced set-up).
+  const cancelMfa = () => {
+    setMfaChallenge(null);
+    setSetupSession(null);
+    setLoginError("");
+    setCaptchaToken("");
+    setCaptchaResetSignal((signal) => signal + 1);
+  };
+
+  // Forced enrolment finished: the server returned a full session.
+  const finishMfaSetup = ({ token: newToken, user }) => startSession(newToken, user);
+
   const logout = () => {
+    // Wipe saved AI chat history etc. so a shared computer leaks nothing after logout.
+    purgeBrowserStorage();
     setLoggedIn(false);
     setEmail("");
     setPassword("");
@@ -73,6 +147,8 @@ export default function useAuth(showToast, onLogin) {
     setRole("");
     setLoggedInEmail("");
     setToken(null);
+    setMfaChallenge(null);
+    setSetupSession(null);
   };
 
   // Spread into any fetch() call from another hook that needs to hit a
@@ -82,11 +158,19 @@ export default function useAuth(showToast, onLogin) {
   // effects do) would re-run every render — an endless fetch loop.
   const authHeader = useMemo(() => (token ? { Authorization: `Bearer ${token}` } : {}), [token]);
 
+  // Only for the forced-enrolment screen; it is allowed to reach /api/users/me/mfa* and nothing else.
+  const setupAuthHeader = useMemo(
+    () => (setupSession ? { Authorization: `Bearer ${setupSession.token}` } : {}),
+    [setupSession]
+  );
+
   return {
     loggedIn, email, setEmail, password, setPassword,
     loginError, setLoginError,
     role, loggedInEmail, token, authHeader,
     captchaToken, setCaptchaToken, captchaResetSignal,
     handleLogin, logout,
+    mfaChallenge, mfaBusy, handleMfaSubmit, cancelMfa,
+    setupSession, setupAuthHeader, finishMfaSetup,
   };
 }

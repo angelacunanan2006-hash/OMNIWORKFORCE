@@ -20,12 +20,16 @@ import payrollRunsRoutes from "./backend/routes/payrollRuns.routes.js";
 import aiAgentRoutes from "./backend/routes/aiAgent.routes.js";
 import humanAgentRoutes from "./backend/routes/humanAgent.routes.js";
 import analyticsRoutes from "./backend/routes/analytics.routes.js";
+import auditRoutes from "./backend/routes/audit.routes.js";
+import { AdaptiveRateLimitStore } from "./backend/services/pg-rate-limit-store.js";
 import { initSocket } from "./backend/sockets/index.js";
 import { bootstrapDatabase } from "./backend/config/bootstrapDemo.js";
 import { createCorsOptionsDelegate } from "./backend/config/cors.js";
 
 if (!process.env.JWT_SECRET || !process.env.JWT_SECRET.trim()) {
   process.env.JWT_SECRET = crypto.randomBytes(32).toString("hex");
+  // Remember that this secret is random per process, so MFA refuses to encrypt with it.
+  process.env.JWT_SECRET_EPHEMERAL = "1";
 }
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -90,6 +94,8 @@ async function startServer() {
   });
 
   const loginLimiter = rateLimit({
+  store: new AdaptiveRateLimitStore("loginLimiter"),
+  passOnStoreError: true,
     windowMs: 15 * 60 * 1000,
     limit: 30,
     message: { error: "Too many login attempts. Please try again in 15 minutes." },
@@ -99,6 +105,8 @@ async function startServer() {
   app.use("/api/users/login", loginLimiter);
 
   const captchaLimiter = rateLimit({
+  store: new AdaptiveRateLimitStore("captchaLimiter"),
+  passOnStoreError: true,
     windowMs: 15 * 60 * 1000,
     limit: 60,
     message: { error: "Too many verification requests. Please wait a few minutes and try again." },
@@ -107,8 +115,11 @@ async function startServer() {
   });
   app.use("/api/users/captcha", captchaLimiter);
   app.use("/api/users/setup-claim", loginLimiter);
+app.use("/api/users/me/mfa", loginLimiter);
 
   const passwordResetRequestLimiter = rateLimit({
+  store: new AdaptiveRateLimitStore("passwordResetRequestLimiter"),
+  passOnStoreError: true,
     windowMs: 15 * 60 * 1000,
     limit: 5,
     message: { error: "Too many password reset requests. Please try again later." },
@@ -118,6 +129,8 @@ async function startServer() {
   app.use("/api/users/password/forgot", passwordResetRequestLimiter);
 
   const passwordResetLimiter = rateLimit({
+  store: new AdaptiveRateLimitStore("passwordResetLimiter"),
+  passOnStoreError: true,
     windowMs: 15 * 60 * 1000,
     limit: 10,
     message: { error: "Too many password reset attempts. Please request a new link later." },
@@ -127,6 +140,8 @@ async function startServer() {
   app.use("/api/users/password/reset", passwordResetLimiter);
 
   const apiLimiter = rateLimit({
+  store: new AdaptiveRateLimitStore("apiLimiter"),
+  passOnStoreError: true,
     windowMs: 15 * 60 * 1000,
     limit: 600,
     standardHeaders: true,
@@ -143,6 +158,8 @@ async function startServer() {
   app.use("/api/job-postings", jobPostingsRoutes);
   app.use("/api/conversations", conversationsRoutes);
   const aiAgentLimiter = rateLimit({
+  store: new AdaptiveRateLimitStore("aiAgentLimiter"),
+  passOnStoreError: true,
     windowMs: 15 * 60 * 1000,
     limit: 60,
     message: { error: "Too many AI Agent requests. Please wait a few minutes and try again." },
@@ -154,6 +171,7 @@ async function startServer() {
   app.use("/api/analytics", aiAgentLimiter, analyticsRoutes);
 
   app.use("/api/payroll-runs", payrollRunsRoutes);
+app.use("/api/audit-logs", auditRoutes);
 
   if (!isProduction) {
     const { createServer: createViteServer } = await import("vite");

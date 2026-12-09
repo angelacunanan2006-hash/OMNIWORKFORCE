@@ -44,6 +44,7 @@ export default function Sidebar({ role, activeNav, switchNavTab, compact = false
 	const payrollIcon = <><rect x="3" y="4" width="18" height="16" rx="2" /><path d="M7 8h10M7 12h4M7 16h6" /></>;
 	const agentIcon = <><rect x="3" y="11" width="18" height="10" rx="2" /><circle cx="12" cy="5" r="2" /><path d="M12 7v4" /><line x1="8" y1="16" x2="8" y2="16" /><line x1="16" y1="16" x2="16" y2="16" /></>;
 	const humanAgentIcon = <><path d="M3 18v-6a9 9 0 0 1 18 0v6" /><path d="M21 19a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3zM3 19a2 2 0 0 0 2 2h1a2 2 0 0 0 2-2v-3a2 2 0 0 0-2-2H3z" /></>;
+	const auditIcon = <><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" /><path d="M9 12h6M9 16h4" /></>;
 	const analyticsIcon = <><line x1="18" y1="20" x2="18" y2="10" /><line x1="12" y1="20" x2="12" y2="4" /><line x1="6" y1="20" x2="6" y2="14" /></>;
 
 	return (
@@ -62,6 +63,7 @@ export default function Sidebar({ role, activeNav, switchNavTab, compact = false
 					{item("admin-messenger", "Team Messenger", mailIcon)}
 					{section("Insights & Support")}
 					{item("analytics", "Data & AI Analytics", analyticsIcon)}
+					{item("admin-audit", "Security Audit Log", auditIcon)}
 					{item("ai-agent", "AI Agent", agentIcon)}
 					{item("human-agent", "Human Agent", humanAgentIcon)}
 				</>

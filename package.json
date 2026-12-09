@@ -7,9 +7,11 @@
     "dev": "tsx server.ts",
     "start": "node server.ts",
     "build": "vite build",
+    "test": "node --experimental-test-module-mocks --test backend/services/*.test.js backend/config/*.test.js backend/integration/*.test.js src/utils/*.test.js",
     "preview": "vite preview",
     "clean": "rm -rf dist server.js",
-    "lint": "tsc --noEmit"
+    "lint": "tsc --noEmit",
+    "db:check": "node scripts/check-database.mjs"
   },
   "dependencies": {
     "@electric-sql/pglite": "^0.6.1",
@@ -28,6 +30,7 @@
     "motion": "^12.23.24",
     "nodemailer": "^10.6.3",
     "pg": "^8.23.1",
+    "qrcode": "^1.5.4",
     "react": "^19.0.1",
     "react-dom": "^19.0.1",
     "socket.io": "^4.8.4",

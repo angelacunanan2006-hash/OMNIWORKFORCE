@@ -16,6 +16,19 @@ import {
 } from "../services/password-reset.js";
 import { sendPasswordResetEmail } from "../services/password-reset-email.js";
 import { ALL_ROLES, ROLES } from "../constants/roles.js";
+import { isPublicSetupClaimAllowed } from "../config/seed-policy.js";
+import { recordAudit } from "../services/audit.js";
+import { decryptSecret, deriveBoxKey, encryptSecret } from "../services/secret-box.js";
+import { generateTotpSecret, otpauthUrl, verifyTotp } from "../services/totp.js";
+import {
+  MFA_ISSUER,
+  MFA_SETUP_TOKEN_TTL,
+  MFA_TOKEN_TTL,
+  generateRecoveryCodes,
+  hashRecoveryCode,
+  mfaEncryptionKeyAvailable,
+  mfaRequiredForRole,
+} from "../services/mfa.js";
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 const PRIVILEGED_ROLES = new Set([ROLES.ADMIN, ROLES.PAYROLL]);
@@ -32,12 +45,51 @@ function validatePasswordStrength(password) {
   return null;
 }
 
+function sessionExpiresIn() {
+  const raw = (process.env.JWT_EXPIRES_IN || "").trim();
+  return /^\d+(ms|s|m|h|d|w|y)?$/i.test(raw) ? raw : "8h";
+}
+
+function signSession(user, extraClaims = {}, expiresIn = sessionExpiresIn()) {
+  return jwt.sign(
+    { id: user.id, email: user.email, role: user.role, ...extraClaims },
+    process.env.JWT_SECRET,
+    { algorithm: "HS256", expiresIn }
+  );
+}
+
+// Everything the browser may learn about an account. Password hash, lockout counters and all
+// MFA material (encrypted seed, recovery hashes, replay marker) stay on the server.
+function publicUser(user) {
+  const {
+    password: _password,
+    password_claimed: _claimed,
+    failed_login_attempts: _failed,
+    locked_until: _locked,
+    mfa_secret: _mfaSecret,
+    mfa_last_step: _mfaStep,
+    mfa_recovery: _mfaRecovery,
+    mfa_enabled_at: _mfaAt,
+    database_now: _now,
+    ...safe
+  } = user;
+  return safe;
+}
+
 export const getSetupStatus = asyncHandler(async (_req, res) => {
   const setupRequired = await User.isSetupRequired();
   res.json({ setupRequired });
 });
 
 export const claimInitialPassword = asyncHandler(async (req, res) => {
+  // On a public hosted deployment nobody may claim the admin account through the
+  // open internet; the owner sets ADMIN_INITIAL_PASSWORD in the hosting dashboard.
+  if (!isPublicSetupClaimAllowed()) {
+    return res.status(403).json({
+      error:
+        "First-run setup is disabled on this deployment. The administrator must set ADMIN_INITIAL_PASSWORD in the hosting environment.",
+    });
+  }
   const rawEnvPass = (process.env.ADMIN_INITIAL_PASSWORD || "").trim();
   const hasRealEnvPass =
     !db.isEmbedded &&
@@ -140,32 +192,189 @@ export const login = asyncHandler(async (req, res) => {
     typeof password !== "string" ||
     !User.verifyPassword(password, user.password)
   ) {
+    let nowLocked = false;
     if (user && user.password_claimed !== false && !currentlyLocked && typeof password === "string" && password.length > 0) {
-      await User.recordFailedLogin(normalizedEmail);
+      nowLocked = Boolean((await User.recordFailedLogin(normalizedEmail)).locked);
     }
+    await recordAudit(req, {
+      action: nowLocked ? "auth.account_locked" : "auth.login.failure",
+      actor: { id: user?.id ?? null, email: normalizedEmail.slice(0, 254) || null, role: user?.role ?? null },
+      outcome: "failure",
+      details: {
+        reason: !user
+          ? "unknown_account"
+          : user.password_claimed === false
+            ? "not_activated"
+            : currentlyLocked
+              ? "account_locked"
+              : "bad_password",
+      },
+    });
     return res.status(401).json({
       error: "Invalid email or password. If you have made several attempts, wait 15 minutes before trying again.",
     });
   }
 
-  const rawExpiresIn = (process.env.JWT_EXPIRES_IN || "").trim();
-  const expiresIn = /^\d+(ms|s|m|h|d|w|y)?$/i.test(rawExpiresIn) ? rawExpiresIn : "8h";
+  // Step 2 of 2: the password is right, but this account protects itself with an authenticator
+  // app. The failure counter is deliberately NOT reset yet, otherwise someone who knows the
+  // password could keep guessing codes forever.
+  if (user.mfa_enabled) {
+    await recordAudit(req, { action: "auth.login.password_ok", actor: user, details: { next: "mfa_challenge" } });
+    return res.json({
+      mfaRequired: true,
+      mfaToken: signSession(user, { purpose: "mfa" }, MFA_TOKEN_TTL),
+    });
+  }
+
+  const mfaMandatory = mfaRequiredForRole(user.role, { isEmbedded: db.isEmbedded });
+  if (mfaMandatory && !mfaEncryptionKeyAvailable()) {
+    // Fail closed: a privileged account must not get in without MFA, and MFA cannot be
+    // enrolled safely until a stable secret exists.
+    await recordAudit(req, { action: "auth.login.failure", actor: user, outcome: "failure", details: { reason: "mfa_unavailable" } });
+    return res.status(503).json({
+      error: "Multi-factor authentication is required but the server is missing JWT_SECRET. Ask the administrator to configure it.",
+    });
+  }
 
   await User.clearFailedLogins(user.id);
-  const token = jwt.sign(
-    { id: user.id, email: user.email, role: user.role },
-    process.env.JWT_SECRET,
-    { algorithm: "HS256", expiresIn }
-  );
+  await recordAudit(req, {
+    action: "auth.login.success",
+    actor: user,
+    details: { mfa: mfaMandatory ? "enrolment_required" : "not_enabled" },
+  });
+  const token = mfaMandatory
+    ? signSession(user, { mfaSetup: true }, MFA_SETUP_TOKEN_TTL)
+    : signSession(user);
+  res.json({ token, user: publicUser(user), ...(mfaMandatory ? { mfaSetupRequired: true } : {}) });
+});
 
-  const {
-    password: _omit,
-    password_claimed: _omitClaimed,
-    failed_login_attempts: _omitFailedAttempts,
-    locked_until: _omitLockedUntil,
-    ...safeUser
-  } = user;
-  res.json({ token, user: safeUser });
+const MFA_EXPIRED = "Your sign-in session expired. Please enter your password again.";
+
+// Second login step: verifies an authenticator code (or a single-use recovery code).
+export const loginMfa = asyncHandler(async (req, res) => {
+  const { mfaToken, code, recoveryCode } = req.body || {};
+  let payload;
+  try {
+    payload = jwt.verify(String(mfaToken || ""), process.env.JWT_SECRET, { algorithms: ["HS256"] });
+  } catch {
+    return res.status(401).json({ error: MFA_EXPIRED });
+  }
+  if (payload.purpose !== "mfa") return res.status(401).json({ error: MFA_EXPIRED });
+
+  const row = await User.getMfaRow(payload.id);
+  const locked = row?.locked_until && new Date(row.locked_until) > new Date(row.database_now);
+  if (!row || !row.mfa_enabled || locked) {
+    return res.status(401).json({ error: MFA_EXPIRED });
+  }
+
+  let ok = false;
+  let method = "totp";
+  let recoveryLeft;
+  if (typeof code === "string" && code) {
+    const secret = decryptSecret(row.mfa_secret, deriveBoxKey());
+    const step = secret ? verifyTotp(secret, code, { lastStep: Number(row.mfa_last_step) || 0 }) : null;
+    ok = step !== null && (await User.consumeMfaStep(row.id, step));
+  } else if (typeof recoveryCode === "string" && recoveryCode) {
+    method = "recovery_code";
+    const result = await User.consumeRecoveryCode(row.id, recoveryCode);
+    ok = result.used;
+    recoveryLeft = result.remaining;
+  }
+
+  if (!ok) {
+    const { locked: nowLocked } = await User.recordFailedLogin(row.email);
+    await recordAudit(req, {
+      action: nowLocked ? "auth.account_locked" : "auth.mfa.failure",
+      actor: row,
+      outcome: "failure",
+      details: { method },
+    });
+    return res.status(401).json({ error: "That verification code is not valid. Try again." });
+  }
+
+  await User.clearFailedLogins(row.id);
+  await recordAudit(req, {
+    action: "auth.login.success",
+    actor: row,
+    details: { mfa: method, ...(recoveryLeft !== undefined ? { recoveryCodesLeft: recoveryLeft } : {}) },
+  });
+  const full = await User.getById(row.id);
+  res.json({ token: signSession(full), user: { ...full, mfa_enabled: true } });
+});
+
+export const getMfaStatus = asyncHandler(async (req, res) => {
+  const row = await User.getMfaRow(req.user.id);
+  res.json({
+    enabled: Boolean(row?.mfa_enabled),
+    required: mfaRequiredForRole(req.user.role, { isEmbedded: db.isEmbedded }),
+    available: mfaEncryptionKeyAvailable(),
+    recoveryCodesRemaining: Array.isArray(row?.mfa_recovery) ? row.mfa_recovery.length : 0,
+  });
+});
+
+export const startMfaSetup = asyncHandler(async (req, res) => {
+  if (!mfaEncryptionKeyAvailable()) {
+    return res.status(503).json({
+      error: "Multi-factor authentication needs a stable JWT_SECRET (or MFA_ENCRYPTION_KEY) on the server.",
+    });
+  }
+  const row = await User.getMfaRow(req.user.id);
+  if (row?.mfa_enabled) {
+    return res.status(409).json({ error: "Multi-factor authentication is already enabled." });
+  }
+  const secret = generateTotpSecret();
+  await User.beginMfaEnrollment(req.user.id, encryptSecret(secret, deriveBoxKey()));
+  await recordAudit(req, { action: "auth.mfa.setup_started" });
+  res.json({ secret, otpauthUrl: otpauthUrl({ issuer: MFA_ISSUER, account: req.user.email, secret }) });
+});
+
+export const enableMfa = asyncHandler(async (req, res) => {
+  const row = await User.getMfaRow(req.user.id);
+  if (!row?.mfa_secret || row.mfa_enabled) {
+    return res.status(409).json({ error: "Start the setup first, or MFA is already enabled." });
+  }
+  const secret = decryptSecret(row.mfa_secret, deriveBoxKey());
+  const step = secret ? verifyTotp(secret, req.body?.code) : null;
+  if (step === null) {
+    await recordAudit(req, { action: "auth.mfa.enable_failed", outcome: "failure" });
+    return res.status(400).json({ error: "That code is not valid. Check the code in your authenticator app and try again." });
+  }
+  const codes = generateRecoveryCodes();
+  const enabled = await User.enableMfa(req.user.id, step, codes.map((c) => hashRecoveryCode(c)));
+  if (!enabled) return res.status(409).json({ error: "Multi-factor authentication is already enabled." });
+  await recordAudit(req, { action: "auth.mfa.enabled" });
+  // The recovery codes are shown exactly once; only their salted hashes are stored.
+  // A full session replaces the enrolment-only one the browser may have been holding.
+  const full = await User.getById(req.user.id);
+  res.json({ enabled: true, recoveryCodes: codes, token: signSession(full), user: { ...full, mfa_enabled: true } });
+});
+
+export const disableMfa = asyncHandler(async (req, res) => {
+  if (mfaRequiredForRole(req.user.role, { isEmbedded: db.isEmbedded })) {
+    return res.status(403).json({ error: "Multi-factor authentication is mandatory for your role." });
+  }
+  const { password, code } = req.body || {};
+  const account = await User.findByEmail(req.user.email);
+  const row = await User.getMfaRow(req.user.id);
+  const secret = row?.mfa_enabled ? decryptSecret(row.mfa_secret, deriveBoxKey()) : null;
+  const step = secret ? verifyTotp(secret, code, { lastStep: Number(row.mfa_last_step) || 0 }) : null;
+  if (!account || typeof password !== "string" || !User.verifyPassword(password, account.password) || step === null) {
+    await recordAudit(req, { action: "auth.mfa.disable_failed", outcome: "failure" });
+    return res.status(401).json({ error: "Your password or verification code is not correct." });
+  }
+  await User.disableMfa(req.user.id);
+  await recordAudit(req, { action: "auth.mfa.disabled" });
+  res.json({ enabled: false });
+});
+
+// Lost phone and lost recovery codes: the Admin Office can clear another account's MFA so the
+// person can enrol again. Audited, and the person is forced to re-enrol if their role requires it.
+export const adminResetMfa = asyncHandler(async (req, res) => {
+  const target = await User.getById(req.params.id);
+  if (!target) return res.status(404).json({ error: "User not found" });
+  await User.disableMfa(target.id);
+  await recordAudit(req, { action: "user.mfa.reset", entityType: "user", entityId: target.id });
+  res.json({ reset: true });
 });
 
 export const requestPasswordReset = asyncHandler(async (req, res) => {
@@ -177,6 +386,11 @@ export const requestPasswordReset = asyncHandler(async (req, res) => {
 
   const reset = createPasswordResetToken();
   const user = await User.createPasswordResetToken(email, reset.tokenHash, reset.expiresAt);
+  await recordAudit(req, {
+    action: "auth.password_reset.requested",
+    actor: { id: user?.id ?? null, email: email.slice(0, 254), role: null },
+    details: { accountFound: Boolean(user) },
+  });
   if (!user) return res.json(genericResponse);
 
   const baseUrl = process.env.PASSWORD_RESET_URL;
@@ -207,8 +421,10 @@ export const resetPassword = asyncHandler(async (req, res) => {
 
   const reset = await User.resetPasswordWithToken(hashPasswordResetToken(token), password);
   if (!reset) {
+    await recordAudit(req, { action: "auth.password_reset.failed", outcome: "failure" });
     return res.status(400).json({ error: "This password reset link is invalid or expired. Request a new one." });
   }
+  await recordAudit(req, { action: "auth.password_reset.completed" });
   res.json({ message: "Password reset successfully. You can now sign in." });
 });
 

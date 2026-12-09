@@ -19,6 +19,7 @@ export default function TopNavbar({
   onToggleAiDock,
   hideAiToggle,
   onReturnHome,
+  onOpenSecurity,
 }) {
   useEffect(() => {
     if (!notifDropdownOpen) return undefined;
@@ -167,6 +168,22 @@ export default function TopNavbar({
             </motion.div>
           )}
         </AnimatePresence>
+
+        {onOpenSecurity && (
+          <motion.button
+            type="button"
+            className="notif-btn"
+            onClick={onOpenSecurity}
+            title="My security (two-step sign-in)"
+            aria-label="My security"
+            whileTap={{ scale: 0.94 }}
+          >
+            <Icon>
+              <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
+              <path d="m9 12 2 2 4-4" />
+            </Icon>
+          </motion.button>
+        )}
 
         <motion.button
           type="button"

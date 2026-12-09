@@ -23,6 +23,20 @@ export async function requireAuth(req, res, next) {
     return res.status(401).json({ error: "Invalid or expired token" });
   }
 
+  // Short-lived "second step" tokens only prove the password was correct; they are not sessions.
+  if (payload.purpose) {
+    return res.status(401).json({ error: "Invalid or expired token" });
+  }
+
+  // A session issued to a privileged account that has not enrolled in MFA yet can do
+  // nothing except finish enrolling.
+  if (payload.mfaSetup && !String(req.originalUrl || "").startsWith("/api/users/me/mfa")) {
+    return res.status(403).json({
+      error: "Set up multi-factor authentication to continue.",
+      code: "MFA_SETUP_REQUIRED",
+    });
+  }
+
   try {
     const activeUser = await User.getById(payload.id);
     if (!activeUser) {

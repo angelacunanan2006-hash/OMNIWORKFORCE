@@ -1,8 +1,31 @@
 import { GoogleGenAI, ThinkingLevel } from "@google/genai";
 import db from "../config/db.js";
+import { buildAdminSecurityControls } from "./security-posture.js";
+import { MFA_PRIVILEGED_ROLES } from "./mfa.js";
 import { ROLES } from "../constants/roles.js";
+import {
+  detectOutliersByGroup,
+  forecastNext,
+  pctChange,
+  percentile,
+  round2,
+  wilsonInterval,
+} from "./analytics-algorithms.js";
+import {
+  FOCUS_LABELS,
+  buildDeterministicBrief,
+  focusInstruction,
+  resolveFocus,
+} from "./analytics-brief.js";
 
 const ANALYTICS_MODELS = ["gemini-4-hydrogen", "gemini-3.1-flash-lite"];
+
+// A staff member's net pay moving by at least this much between two consecutive paid
+// payroll runs is surfaced for review (typical causes: bonus, deduction or OT changes).
+const PAYSLIP_CHANGE_THRESHOLD_PCT = 15;
+// A peer group needs this many people before it is used as its own pay baseline.
+const PEER_GROUP_MIN_SIZE = 5;
+const MONTH_NAMES = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
 const CAN_VIEW_PIPELINE = new Set([
   ROLES.ADMIN,
@@ -51,17 +74,22 @@ async function generateAnalyticsContent(ai, { contents, config = {} }) {
   throw lastError;
 }
 
-function round2(value) {
-  return Math.round((Number(value) || 0) * 100) / 100;
+// "2026-04-01" + "2026-04-15" -> "Apr 1–15, 2026"; spans months/years when needed.
+function formatPeriodLabel(startIso, endIso) {
+  const parse = (iso) => {
+    const [y, m, d] = String(iso).slice(0, 10).split("-").map(Number);
+    return { y, m: m - 1, d };
+  };
+  const s = parse(startIso);
+  const e = parse(endIso);
+  if (![s.y, s.m, s.d, e.y, e.m, e.d].every(Number.isFinite)) return `${startIso} – ${endIso}`;
+  if (s.y === e.y && s.m === e.m) return `${MONTH_NAMES[s.m]} ${s.d}–${e.d}, ${s.y}`;
+  if (s.y === e.y) return `${MONTH_NAMES[s.m]} ${s.d} – ${MONTH_NAMES[e.m]} ${e.d}, ${s.y}`;
+  return `${MONTH_NAMES[s.m]} ${s.d}, ${s.y} – ${MONTH_NAMES[e.m]} ${e.d}, ${e.y}`;
 }
 
-function percentile(sorted, p) {
-  if (!sorted.length) return 0;
-  const idx = (sorted.length - 1) * p;
-  const lower = Math.floor(idx);
-  const upper = Math.ceil(idx);
-  if (lower === upper) return sorted[lower];
-  return sorted[lower] + (sorted[upper] - sorted[lower]) * (idx - lower);
+function formatPeso(value) {
+  return `₱${Math.round(Number(value) || 0).toLocaleString("en-PH")}`;
 }
 
 function classifyStage(stage = "") {
@@ -200,9 +228,9 @@ export async function computeWorkforceAnalytics(user) {
   // 2. Hiring Funnel Conversion & Weighted Candidate Readiness Algorithm (RBAC-gated)
   let pipelineAnalytics = null;
   if (canViewPipeline) {
-    const [applicantsRes, syncedRes] = await Promise.all([
+    const [applicantsRes, syncedRes, referrersRes] = await Promise.all([
       db.query(
-        `SELECT a.id, a.name, a.job_offer, a.bpo_status, a.job_posting_id,
+        `SELECT a.id, a.name, a.job_offer, a.bpo_status, a.job_posting_id, a.referred_by,
                 (a.email IS NOT NULL AND TRIM(a.email) <> '') AS has_email,
                 (a.phone IS NOT NULL AND TRIM(a.phone) <> '') AS has_phone,
                 (a.location IS NOT NULL AND TRIM(a.location) <> '') AS has_location,
@@ -214,6 +242,7 @@ export async function computeWorkforceAnalytics(user) {
          ORDER BY a.id ASC`
       ),
       db.query("SELECT applicant_id, status FROM payroll_records"),
+      db.query("SELECT id, role FROM users"),
     ]);
 
     const syncedByApplicant = new Map();
@@ -251,10 +280,62 @@ export async function computeWorkforceAnalytics(user) {
         stage,
         bucket,
         readinessScore,
+        // Explainability: the four additive factors behind the score and their maximum points.
+        scoreBreakdown: {
+          stage: stageScore,
+          posting: postingScore,
+          completeness: completenessScore,
+          sync: syncScore,
+          max: { stage: 50, posting: 20, completeness: 20, sync: 10 },
+        },
         completenessPct: Math.round((completenessFields / 4) * 100),
         recommendedAction: recommendCandidateAction(stage, Boolean(row.job_posting_id)),
+        referredBy: row.referred_by != null ? String(row.referred_by) : null,
       };
     });
+
+    // Referral Force effectiveness. Referrers are ranked by the Wilson score lower bound of
+    // their hire rate, so a single lucky hire cannot outrank a consistent referrer.
+    const referrerRole = new Map(referrersRes.rows.map((u) => [String(u.id), u.role]));
+    const referrerStats = new Map();
+    for (const c of scoredCandidates) {
+      if (!c.referredBy) continue;
+      const entry = referrerStats.get(c.referredBy) || { referred: 0, hired: 0, rejected: 0 };
+      entry.referred += 1;
+      if (c.bucket === "verified") entry.hired += 1;
+      if (c.bucket === "rejected") entry.rejected += 1;
+      referrerStats.set(c.referredBy, entry);
+    }
+    const referrers = Array.from(referrerStats.entries())
+      .map(([id, s]) => {
+        const interval = wilsonInterval(s.hired, s.referred);
+        const role = referrerRole.get(id) || "Staff";
+        return {
+          referrerId: id,
+          // Role + numeric id only: no email or name leaves the server in this payload.
+          label: `${role} #${id}`,
+          role,
+          referred: s.referred,
+          hired: s.hired,
+          rejected: s.rejected,
+          inProgress: s.referred - s.hired - s.rejected,
+          hireRatePct: round2(interval.rate * 100),
+          reliableRatePct: round2(interval.low * 100),
+          upperBoundPct: round2(interval.high * 100),
+        };
+      })
+      .sort((a, b) => b.reliableRatePct - a.reliableRatePct || b.referred - a.referred)
+      .map((r, idx) => ({ ...r, rank: idx + 1 }));
+    const totalReferred = referrers.reduce((sum, r) => sum + r.referred, 0);
+    const totalReferredHired = referrers.reduce((sum, r) => sum + r.hired, 0);
+    const referralAnalytics = {
+      method: "Wilson score lower bound (95% confidence)",
+      referrerCount: referrers.length,
+      totalReferred,
+      totalHired: totalReferredHired,
+      overallHireRatePct: totalReferred ? round2((totalReferredHired / totalReferred) * 100) : 0,
+      referrers: referrers.slice(0, 8),
+    };
 
     scoredCandidates.sort((a, b) => b.readinessScore - a.readinessScore);
 
@@ -292,7 +373,8 @@ export async function computeWorkforceAnalytics(user) {
       departmentDemand: Array.from(departmentDemand.entries())
         .map(([department, count]) => ({ department, count }))
         .sort((a, b) => b.count - a.count),
-      rankedCandidates: scoredCandidates.slice(0, 12),
+      rankedCandidates: scoredCandidates.slice(0, 12).map(({ referredBy, ...candidate }) => candidate),
+      referralAnalytics,
     };
   }
 
@@ -330,6 +412,7 @@ export async function computeWorkforceAnalytics(user) {
         employeeCode: r.employee_code || `EMP-${r.id}`,
         position: r.position || "Staff",
         department: r.department || r.role_group || "Operations",
+        roleGroup: r.role_group || r.department || "Operations",
         status: r.status || "Needs Review",
         gross: round2(gross),
         deductions: round2(deductions),
@@ -370,17 +453,47 @@ export async function computeWorkforceAnalytics(user) {
       deptCostMap.set(r.department, current);
     }
 
-    // Z-Score Anomaly Detection + Sync Risk Flagging
+    // Multi-method anomaly detection: Z-score + modified Z-score (MAD) + Tukey IQR fences,
+    // flagged when at least 2 of 3 agree. Each person is compared with their own peer group
+    // (role group) once it has enough members, otherwise with the whole organization.
+    // Sync risk is flagged separately. Every flag carries a plain-language reason.
+    const outlierResults = detectOutliersByGroup(rows, {
+      getValue: (r) => r.gross,
+      getGroup: (r) => r.roleGroup,
+      minGroupSize: PEER_GROUP_MIN_SIZE,
+    });
+
     const anomalies = rows
-      .map((r) => {
-        const zScore = stdDevGross > 0 ? round2((r.gross - meanGross) / stdDevGross) : 0;
-        const isStatisticalOutlier = Math.abs(zScore) >= 1.5;
+      .map((r, idx) => {
+        const o = outlierResults[idx];
         const isUnsynced = !/auto.?synced/i.test(r.status);
         const deductionRatioPct = r.gross > 0 ? round2((r.deductions / r.gross) * 100) : 0;
+        const baselineLabel =
+          o.baseline.type === "peer"
+            ? `Peer group: ${o.baseline.group} (${o.baseline.size} staff)`
+            : `Organization (${o.baseline.size} staff)`;
+        const comparedWith =
+          o.baseline.type === "peer"
+            ? `its ${o.baseline.group} peer group (${o.baseline.size} staff)`
+            : `the organization (${o.baseline.size} staff)`;
+
         let flag = "Normal";
         if (isUnsynced) flag = "Pending Sync";
-        else if (zScore >= 1.5) flag = "High Gross Outlier";
-        else if (zScore <= -1.5) flag = "Low Gross Outlier";
+        else if (o.isOutlier) flag = o.direction === "high" ? "High Gross Outlier" : "Low Gross Outlier";
+
+        const reasons = [];
+        if (o.isOutlier) {
+          reasons.push(
+            `Gross ${formatPeso(r.gross)} is ${Math.abs(o.zScore).toFixed(1)}σ ${
+              o.direction === "high" ? "above" : "below"
+            } the average of ${comparedWith} (median ${formatPeso(o.stats.median)}); ` +
+              `flagged by ${o.methodLabels.join(", ")} (${o.methods.length} of 3 methods).`
+          );
+        }
+        if (isUnsynced) {
+          reasons.push(`Payroll status is "${r.status}" instead of Auto-Synced.`);
+        }
+
         return {
           employeeCode: r.employeeCode,
           position: r.position,
@@ -388,13 +501,92 @@ export async function computeWorkforceAnalytics(user) {
           gross: r.gross,
           net: r.net,
           deductionRatioPct,
-          zScore,
+          zScore: o.zScore,
+          modifiedZ: o.modifiedZ,
+          methods: o.methodLabels,
+          baseline: baselineLabel,
           status: r.status,
-          flagged: isStatisticalOutlier || isUnsynced,
+          flagged: o.isOutlier || isUnsynced,
           flag,
+          reason: reasons.join(" "),
         };
       })
       .sort((a, b) => Number(b.flagged) - Number(a.flagged) || Math.abs(b.zScore) - Math.abs(a.zScore));
+
+    // Run-over-run trend from finalized (Paid) payroll runs, with a one-step forecast.
+    const runsRes = await db.query(
+      `SELECT r.id,
+              to_char(r.period_start, 'YYYY-MM-DD') AS period_start,
+              to_char(r.period_end, 'YYYY-MM-DD') AS period_end,
+              COUNT(p.id)::int AS headcount,
+              COALESCE(SUM(p.gross_pay), 0) AS gross,
+              COALESCE(SUM(p.total_deductions), 0) AS deductions,
+              COALESCE(SUM(p.net_pay), 0) AS net
+       FROM payroll_runs r
+       JOIN payslips p ON p.payroll_run_id = r.id
+       WHERE r.status = 'Paid'
+       GROUP BY r.id, r.period_start, r.period_end
+       ORDER BY r.period_end ASC, r.id ASC`
+    );
+    const paidRuns = runsRes.rows.slice(-12).map((run) => ({
+      runId: String(run.id),
+      label: formatPeriodLabel(run.period_start, run.period_end),
+      periodEnd: run.period_end,
+      headcount: Number(run.headcount) || 0,
+      gross: round2(run.gross),
+      deductions: round2(run.deductions),
+      net: round2(run.net),
+      netChangePct: null,
+    }));
+    paidRuns.forEach((run, i) => {
+      if (i > 0) run.netChangePct = pctChange(paidRuns[i - 1].net, run.net);
+    });
+
+    // Per-employee net-pay movement between the two most recent paid runs.
+    let employeeChanges = [];
+    let comparedRuns = null;
+    if (paidRuns.length >= 2) {
+      const prevRun = paidRuns[paidRuns.length - 2];
+      const latestRun = paidRuns[paidRuns.length - 1];
+      comparedRuns = { previous: prevRun.label, latest: latestRun.label };
+      const slipsRes = await db.query(
+        "SELECT payroll_run_id, employee_code, net_pay FROM payslips WHERE payroll_run_id IN ($1, $2)",
+        [prevRun.runId, latestRun.runId]
+      );
+      const prevNet = new Map();
+      const latestNet = new Map();
+      for (const slip of slipsRes.rows) {
+        const target = String(slip.payroll_run_id) === prevRun.runId ? prevNet : latestNet;
+        target.set(slip.employee_code, Number(slip.net_pay) || 0);
+      }
+      for (const [code, net] of latestNet.entries()) {
+        if (!prevNet.has(code)) continue;
+        const changePct = pctChange(prevNet.get(code), net);
+        if (changePct == null) continue;
+        employeeChanges.push({
+          employeeCode: code,
+          previousNet: round2(prevNet.get(code)),
+          latestNet: round2(net),
+          changePct,
+          flagged: Math.abs(changePct) >= PAYSLIP_CHANGE_THRESHOLD_PCT,
+        });
+      }
+      employeeChanges.sort((a, b) => Math.abs(b.changePct) - Math.abs(a.changePct));
+    }
+
+    const netForecast = forecastNext(paidRuns.map((run) => run.net));
+    const runTrend = {
+      runs: paidRuns,
+      latestNetChangePct: paidRuns.length > 1 ? paidRuns[paidRuns.length - 1].netChangePct : null,
+      forecast: netForecast,
+      forecastNote: netForecast
+        ? null
+        : `Forecasting unlocks after 3 paid payroll runs (currently ${paidRuns.length}).`,
+      comparedRuns,
+      changeThresholdPct: PAYSLIP_CHANGE_THRESHOLD_PCT,
+      flaggedChangeCount: employeeChanges.filter((c) => c.flagged).length,
+      employeeChanges: employeeChanges.slice(0, 8),
+    };
 
     payrollAnalytics = {
       recordCount: rows.length,
@@ -414,6 +606,13 @@ export async function computeWorkforceAnalytics(user) {
       },
       departmentBreakdown: Array.from(deptCostMap.values()).sort((a, b) => b.gross - a.gross),
       flaggedCount: anomalies.filter((a) => a.flagged).length,
+      detection: {
+        methods: ["Z-Score (|z| ≥ 1.5)", "Modified Z / MAD (|M| ≥ 3.5)", "IQR Fence (1.5 × IQR)"],
+        rule: "Flag as outlier when at least 2 of 3 methods agree",
+        peerGroupMinSize: PEER_GROUP_MIN_SIZE,
+        peerComparedCount: anomalies.filter((a) => a.baseline.startsWith("Peer group")).length,
+      },
+      runTrend,
       records: anomalies,
     };
   }
@@ -423,6 +622,27 @@ export async function computeWorkforceAnalytics(user) {
   if (isAdmin) {
     const usersRes = await db.query("SELECT role, COUNT(*)::int AS count FROM users GROUP BY role ORDER BY count DESC");
     roleDistribution = usersRes.rows.map((r) => ({ role: r.role, count: Number(r.count) }));
+  }
+
+  // Facts for the Admin Office only. Each query is best-effort: a missing table must not break analytics.
+  let adminControls = [];
+  if (isAdmin) {
+    const privilegedRoles = [...MFA_PRIVILEGED_ROLES];
+    const [mfaRes, auditRes] = await Promise.all([
+      db
+        .query(
+          "SELECT COUNT(*)::int AS total, COUNT(*) FILTER (WHERE mfa_enabled)::int AS enrolled FROM users WHERE role = ANY($1::text[])",
+          [privilegedRoles]
+        )
+        .catch(() => null),
+      db.query("SELECT COUNT(*)::int AS n FROM audit_logs").catch(() => null),
+    ]);
+    adminControls = buildAdminSecurityControls({
+      privilegedTotal: mfaRes ? Number(mfaRes.rows[0].total) : 0,
+      privilegedEnrolled: mfaRes ? Number(mfaRes.rows[0].enrolled) : 0,
+      auditEvents: auditRes ? Number(auditRes.rows[0].n) : null,
+      embeddedDb: db.isEmbedded,
+    });
   }
 
   const securityPosture = {
@@ -438,6 +658,7 @@ export async function computeWorkforceAnalytics(user) {
       {
         name: "Role-Based & Anti-Escalation Isolation",
         status: "Enforced",
+        level: "ok",
         detail: canViewPayroll
           ? "Payroll figures verified against live Admin/Payroll role permissions."
           : "Payroll financial records & PII are withheld from this role on the server.",
@@ -445,18 +666,22 @@ export async function computeWorkforceAnalytics(user) {
       {
         name: "Privacy-First AI Redaction",
         status: "Active",
+        level: "ok",
         detail: "Only aggregated counts, ratios, and statistical scores reach the AI analysis engine—zero emails, phones, or government IDs.",
       },
       {
         name: "Strict Origin & Query Safeguards",
         status: "Active",
+        level: "ok",
         detail: "Parameterized PostgreSQL bindings, origin-allowlisted CORS, and per-route request throttling protect all endpoints.",
       },
       {
         name: "Live-Verified Signed Sessions",
         status: "Active",
+        level: "ok",
         detail: "HS256 bearer tokens are verified against active database accounts on every request, revoking deleted or demoted users immediately.",
       },
+      ...adminControls,
     ],
     roleDistribution,
   };
@@ -473,57 +698,16 @@ export async function computeWorkforceAnalytics(user) {
   };
 }
 
-function buildDeterministicBrief(snapshot) {
-  const insights = [];
-  const actions = [];
-
-  if (snapshot.pipelineAnalytics) {
-    const p = snapshot.pipelineAnalytics;
-    insights.push(
-      `Hiring funnel tracks ${p.totalCandidates} candidates across ${p.activePostings} active roles (${p.demandRatio} applicants/role) with an overall ${p.conversionRates.overallHireRatePct}% verified/hired rate.`
-    );
-    if (p.bottleneck) {
-      insights.push(
-        `Primary pipeline concentration is at "${p.bottleneck.stage}" (${p.bottleneck.count} candidates), with an average candidate readiness score of ${p.avgReadinessScore}/100.`
-      );
-      actions.push(`Prioritize reviewing the ${p.bottleneck.count} candidate(s) currently in ${p.bottleneck.stage}.`);
-    }
-  }
-
-  if (snapshot.payrollAnalytics) {
-    const pay = snapshot.payrollAnalytics;
-    insights.push(
-      `Payroll covers ${pay.recordCount} records totaling ₱${pay.totalGross.toLocaleString()} gross (mean ₱${pay.statistics.meanGross.toLocaleString()}, median ₱${pay.statistics.medianGross.toLocaleString()}, σ ₱${pay.statistics.stdDevGross.toLocaleString()}) with ${pay.syncRatePct}% auto-sync health.`
-    );
-    if (pay.flaggedCount > 0) {
-      actions.push(`Inspect ${pay.flaggedCount} flagged payroll record(s) (Z-score outliers or pending sync) before cutoff disbursement.`);
-    } else {
-      actions.push("All payroll records fall within normal statistical variance and auto-sync thresholds.");
-    }
-  }
-
-  const b = snapshot.boardAnalytics;
-  insights.push(
-    `Main Board has ${b.totalPosts} announcements generating ${b.totalReactions} reactions (${b.avgReactionsPerPost} avg/post).`
-  );
-  if (actions.length < 2) {
-    actions.push("Publish a concise department milestone on the Main Board to sustain cross-team engagement.");
-  }
-
-  return {
-    source: "statistical-engine",
-    summary: `Role-scoped workforce analysis completed for ${snapshot.role} using live PostgreSQL metrics with PII redaction enabled.`,
-    insights: insights.slice(0, 3),
-    recommendations: actions.slice(0, 3),
-  };
-}
-
 /**
  * Generates an executive AI briefing strictly from PII-scrubbed aggregated analytics.
  */
 export async function generateAiAnalyticsBrief(user, focus = "all") {
   const snapshot = await computeWorkforceAnalytics(user);
-  const safeFocus = ["all", "hiring", "payroll", "board"].includes(focus) ? focus : "all";
+  // Falls back to "all" when this role cannot see the requested area.
+  const safeFocus = resolveFocus(snapshot, focus);
+  // Deterministic, always-available briefing: used as the fallback and as "verified
+  // findings" that ground the model so it cannot drift away from the real numbers.
+  const baseline = buildDeterministicBrief(snapshot, safeFocus);
 
   // Build strictly PII-free statistical summary for the model
   const sanitizedPayload = {
@@ -547,6 +731,14 @@ export async function generateAiAnalyticsBrief(user, focus = "all") {
           conversionRates: snapshot.pipelineAnalytics.conversionRates,
           bottleneck: snapshot.pipelineAnalytics.bottleneck,
           departmentDemand: snapshot.pipelineAnalytics.departmentDemand,
+          // Aggregates only: no referrer names, emails or per-person rows.
+          referral: {
+            referrerCount: snapshot.pipelineAnalytics.referralAnalytics.referrerCount,
+            totalReferred: snapshot.pipelineAnalytics.referralAnalytics.totalReferred,
+            overallHireRatePct: snapshot.pipelineAnalytics.referralAnalytics.overallHireRatePct,
+            topReliableRatePct:
+              snapshot.pipelineAnalytics.referralAnalytics.referrers[0]?.reliableRatePct ?? null,
+          },
         }
       : null,
     payroll: snapshot.payrollAnalytics
@@ -560,21 +752,48 @@ export async function generateAiAnalyticsBrief(user, focus = "all") {
           statistics: snapshot.payrollAnalytics.statistics,
           flaggedCount: snapshot.payrollAnalytics.flaggedCount,
           departmentBreakdown: snapshot.payrollAnalytics.departmentBreakdown,
+          // Per-run totals and counts only: no employee codes or individual pay figures.
+          runTrend: {
+            runs: snapshot.payrollAnalytics.runTrend.runs.map(({ label, headcount, net, netChangePct }) => ({
+              label,
+              headcount,
+              net,
+              netChangePct,
+            })),
+            forecast: snapshot.payrollAnalytics.runTrend.forecast,
+            flaggedChangeCount: snapshot.payrollAnalytics.runTrend.flaggedChangeCount,
+            changeThresholdPct: snapshot.payrollAnalytics.runTrend.changeThresholdPct,
+          },
         }
       : null,
   };
 
   const ai = getGeminiClient();
   if (!ai) {
-    return buildDeterministicBrief(snapshot);
+    return baseline;
   }
 
   try {
     const prompt = [
-      `You are an enterprise workforce data analyst for OmniWorkforce assisting the "${snapshot.role}" role.`,
-      `Analyze ONLY the aggregated, PII-free JSON metrics below (focus area: "${safeFocus}").`,
-      `Return valid JSON matching this exact schema (no markdown fences):`,
-      `{"summary": "1-2 sentence executive takeaway", "insights": ["3 concise quantitative findings with exact numbers"], "recommendations": ["2-3 concrete operational next steps"]}`,
+      `You are a senior workforce data analyst writing a briefing for the "${snapshot.role}" role at a BPO company.`,
+      `Focus area: ${FOCUS_LABELS[safeFocus]}. ${focusInstruction(safeFocus)}`,
+      [
+        "Rules:",
+        "- Use ONLY the metrics JSON and the verified findings below. Never invent numbers, names or causes you cannot see in them.",
+        "- Write in plain language for non-technical HR and payroll staff. Avoid statistics jargon (say \"unusually high\", not \"z-score outlier\").",
+        "- Every finding must contain at least one exact figure from the data. When a sample is small (under 5 payroll records or under 10 candidates), say so instead of over-claiming.",
+        "- \"summary\": 1-2 sentences with the single most important takeaway and why it matters.",
+        "- \"insights\": 3-4 findings, most important first. Connect related facts when the data supports it (for example a backed-up stage plus low readiness).",
+        "- \"recommendations\": 2-4 concrete next steps. Start each with an action verb, name who should do it (for example HR, Payroll, Admin Office, Recruitment) and what to check afterward.",
+        "- Do not include any personal data.",
+      ].join("\n"),
+      `Return valid JSON (no markdown fences) matching this exact schema:\n{"summary": "string", "insights": ["string"], "recommendations": ["string"]}`,
+      `Verified findings (computed by the statistics engine; you may rephrase and prioritize them):\n${JSON.stringify({
+        summary: baseline.summary,
+        insights: baseline.insights,
+        recommendations: baseline.recommendations,
+        caveats: baseline.caveats,
+      })}`,
       `Metrics JSON:\n${JSON.stringify(sanitizedPayload)}`,
     ].join("\n\n");
 
@@ -593,17 +812,24 @@ export async function generateAiAnalyticsBrief(user, focus = "all") {
       Array.isArray(parsed?.insights) &&
       Array.isArray(parsed?.recommendations)
     ) {
+      const insights = parsed.insights.slice(0, 4).map((x) => String(x).slice(0, 300));
+      const recommendations = parsed.recommendations.slice(0, 4).map((x) => String(x).slice(0, 300));
+      if (insights.length === 0 || recommendations.length === 0) return baseline;
       return {
         source: "gemini-ai",
+        focus: safeFocus,
+        generatedAt: new Date().toISOString(),
         summary: parsed.summary.slice(0, 500),
-        insights: parsed.insights.slice(0, 4).map((x) => String(x).slice(0, 300)),
-        recommendations: parsed.recommendations.slice(0, 4).map((x) => String(x).slice(0, 300)),
+        insights,
+        recommendations,
+        // Data-quality caveats always come from the deterministic engine, not the model.
+        caveats: baseline.caveats,
       };
     }
-    return buildDeterministicBrief(snapshot);
+    return baseline;
   } catch (err) {
     console.error("AI analytics brief fallback:", err?.message || err);
-    return buildDeterministicBrief(snapshot);
+    return baseline;
   }
 }
 

@@ -3,15 +3,26 @@ import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import Icon from "../shared/Icon";
 import PasswordRecoveryView from "./PasswordRecoveryView";
 import TurnstileWidget from "./TurnstileWidget";
+import MfaChallengeForm from "./MfaChallengeForm";
+import MfaSetupFlow from "../security/MfaSetupFlow";
 import { EASE_OUT, SPRING_SNAPPY, staggerContainer, staggerItem } from "../shared/MotionPrimitives";
 
-const SAVED_ACCOUNTS = [
-  { short: "Admin", role: "Admin Office", email: "admin@omniworkforce.ph", password: "test" },
-  { short: "HR", role: "Recruiters & HR", email: "hr@omniworkforce.ph", password: "test" },
-  { short: "Recruitment", role: "Recruitment", email: "recruitment@omniworkforce.ph", password: "test" },
-  { short: "Payroll", role: "Payroll Officers", email: "payroll@omniworkforce.ph", password: "test" },
-  { short: "Employee", role: "Agent/Employee", email: "employee@omniworkforce.ph", password: "test" },
-];
+// Demo quick-fill accounts exist ONLY in development builds, or when a build
+// explicitly sets VITE_SHOW_DEMO_ACCOUNTS=true. In a normal production build the
+// minifier removes this whole list, so these emails and the demo password never
+// appear in the page source, the JS bundle, or the browser's DevTools.
+const SHOW_DEMO_ACCOUNTS =
+  import.meta.env.DEV || import.meta.env.VITE_SHOW_DEMO_ACCOUNTS === "true";
+
+const SAVED_ACCOUNTS = SHOW_DEMO_ACCOUNTS
+  ? [
+      { short: "Admin", role: "Admin Office", email: "admin@omniworkforce.ph", password: "test" },
+      { short: "HR", role: "Recruiters & HR", email: "hr@omniworkforce.ph", password: "test" },
+      { short: "Recruitment", role: "Recruitment", email: "recruitment@omniworkforce.ph", password: "test" },
+      { short: "Payroll", role: "Payroll Officers", email: "payroll@omniworkforce.ph", password: "test" },
+      { short: "Employee", role: "Agent/Employee", email: "employee@omniworkforce.ph", password: "test" },
+    ]
+  : [];
 
 function FluidArtPanel() {
   const prefersReduced = useReducedMotion();
@@ -179,6 +190,13 @@ export default function LoginView({
   captchaToken,
   setCaptchaToken,
   captchaResetSignal,
+  mfaChallenge,
+  mfaBusy,
+  handleMfaSubmit,
+  cancelMfa,
+  setupSession,
+  setupAuthHeader,
+  finishMfaSetup,
 }) {
   const [showRecovery, setShowRecovery] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
@@ -238,7 +256,8 @@ export default function LoginView({
         return;
       }
       setSetupRequired(false);
-      setEmail("admin@omniworkforce.ph");
+      // Pre-filling a real account name would hand attackers a valid username; only do it in dev builds.
+      setEmail(SHOW_DEMO_ACCOUNTS ? "admin@omniworkforce.ph" : "");
       setPassword(setupPassword);
       setLoginError?.("");
       setSetupPassword("");
@@ -279,14 +298,26 @@ export default function LoginView({
           >
             <motion.div className="login-heading-block" variants={staggerItem}>
               <div className="login-eyebrow">
-                {setupRequired ? "First-Run Workspace Security" : "Referral Force & Portal Access"}
+                {setupSession
+                  ? "Account protection required"
+                  : mfaChallenge
+                    ? "Two-step verification"
+                    : setupRequired
+                      ? "First-Run Workspace Security"
+                      : "Referral Force & Portal Access"}
               </div>
               <h1 className="login-heading">
-                {setupRequired ? "Set Your Admin Password" : "Log In to OmniWorkforce"}
+                {setupSession
+                  ? "Set up two-step sign-in"
+                  : mfaChallenge
+                    ? "Enter your code"
+                    : setupRequired
+                      ? "Set Your Admin Password"
+                      : "Log In to OmniWorkforce"}
               </h1>
             </motion.div>
 
-            {setupDoneMessage && !setupRequired && (
+            {setupDoneMessage && !setupRequired && !mfaChallenge && !setupSession && (
               <div
                 role="status"
                 style={{
@@ -304,7 +335,22 @@ export default function LoginView({
               </div>
             )}
 
-            {setupRequired ? (
+            {setupSession ? (
+              <MfaSetupFlow
+                forced
+                authHeader={setupAuthHeader}
+                account={setupSession.user?.email}
+                onDone={finishMfaSetup}
+                onCancel={cancelMfa}
+              />
+            ) : mfaChallenge ? (
+              <MfaChallengeForm
+                onSubmit={handleMfaSubmit}
+                onCancel={cancelMfa}
+                error={loginError}
+                busy={mfaBusy}
+              />
+            ) : setupRequired ? (
               <form className="login-split-form" onSubmit={handleClaimWorkspacePassword}>
                 <p
                   style={{
@@ -393,7 +439,7 @@ export default function LoginView({
                   type="email"
                   id="emailInput"
                   className="split-input"
-                  placeholder="admin@omniworkforce.ph"
+                  placeholder="name@company.com"
                   value={email}
                   onChange={(event) => {
                     setEmail(event.target.value);
@@ -483,10 +529,13 @@ export default function LoginView({
                 Log In
               </motion.button>
 
+              {SHOW_DEMO_ACCOUNTS && (
               <motion.div className="login-divider" variants={staggerItem}>
                 <span>or quick fill saved account</span>
               </motion.div>
+              )}
 
+              {SHOW_DEMO_ACCOUNTS && (
               <motion.div
                 className="quick-roles-grid"
                 role="group"
@@ -511,9 +560,10 @@ export default function LoginView({
                   );
                 })}
               </motion.div>
+              )}
 
               <AnimatePresence initial={false}>
-                {showDemoAccounts && (
+                {SHOW_DEMO_ACCOUNTS && showDemoAccounts && (
                   <motion.div
                     className="demo-accounts-drawer"
                     initial={{ opacity: 0, y: -6, scale: 0.98 }}
@@ -542,6 +592,7 @@ export default function LoginView({
             )}
           </motion.div>
 
+          {!mfaChallenge && !setupSession && (
           <motion.footer
             className="login-panel-footer"
             initial={{ opacity: 0 }}
@@ -555,15 +606,20 @@ export default function LoginView({
             >
               Forgot password?
             </button>
-            <span className="login-footer-sep">·</span>
-            <button
-              className="login-footer-link muted"
-              onClick={() => setShowDemoAccounts((open) => !open)}
-              type="button"
-            >
-              {showDemoAccounts ? "Hide emails" : "View saved emails"}
-            </button>
+            {SHOW_DEMO_ACCOUNTS && (
+              <>
+                <span className="login-footer-sep">·</span>
+                <button
+                  className="login-footer-link muted"
+                  onClick={() => setShowDemoAccounts((open) => !open)}
+                  type="button"
+                >
+                  {showDemoAccounts ? "Hide emails" : "View saved emails"}
+                </button>
+              </>
+            )}
           </motion.footer>
+          )}
         </section>
 
         <FluidArtPanel />

@@ -1,0 +1,59 @@
+/* Sign-in security screens, the "My security" dialog and the Admin audit log.
+   Uses the shared design tokens, so it follows the rest of the app. */
+.sec-lead { margin: 0 0 14px; font-size: 0.86rem; line-height: 1.55; color: #475569; }
+.sec-flow { display: grid; gap: 14px; }
+.sec-alert { padding: 9px 12px; border-radius: 10px; background: #fef2f2; border: 1px solid #fecaca; color: #b91c1c; font-size: 0.83rem; line-height: 1.4; }
+.sec-link-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-top: 4px; }
+.sec-code-input { letter-spacing: 0.22em; font-family: var(--font-mono); font-size: 1.05rem; }
+.sec-field { margin: 0; }
+.sec-steps { margin: 0; padding-left: 20px; display: grid; gap: 6px; font-size: 0.85rem; line-height: 1.5; color: #334155; }
+.sec-qr-row { display: flex; flex-wrap: wrap; align-items: center; gap: 16px; }
+.sec-qr { display: block; width: 208px; height: 208px; border: 1px solid var(--border); border-radius: 12px; background: #ffffff; padding: 6px; image-rendering: pixelated; }
+.sec-secret-box { display: grid; gap: 6px; min-width: 0; flex: 1 1 160px; }
+.sec-small-label { font-size: 0.72rem; font-weight: 700; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.04em; }
+.sec-secret { display: block; padding: 9px 11px; border-radius: 9px; background: var(--bg-main); border: 1px solid var(--border); font-family: var(--font-mono); font-size: 0.86rem; letter-spacing: 0.06em; word-break: break-word; user-select: all; }
+.sec-codes { list-style: none; margin: 0; padding: 14px; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 14px; border-radius: 12px; border: 1px dashed var(--border-strong); background: var(--bg-main); font-family: var(--font-mono); font-size: 0.92rem; font-weight: 600; letter-spacing: 0.05em; }
+.sec-check { display: flex; align-items: center; gap: 9px; font-size: 0.86rem; color: var(--text-main); cursor: pointer; }
+.sec-check input { width: 17px; height: 17px; }
+.sec-btn-row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.sec-btn { height: 38px; padding: 0 16px; border-radius: 10px; border: 1px solid var(--border-strong); background: var(--surface); color: var(--text-main); font-size: 0.85rem; font-weight: 600; cursor: pointer; }
+.sec-btn:hover:not(:disabled) { background: var(--bg-main); }
+.sec-btn:disabled { opacity: 0.5; cursor: not-allowed; }
+.sec-btn-primary { background: var(--primary); border-color: var(--primary); color: #ffffff; }
+.sec-btn-primary:hover:not(:disabled) { background: var(--primary-hover); }
+.sec-btn-danger { background: var(--danger); border-color: var(--danger); color: #ffffff; }
+.sec-btn-danger:hover:not(:disabled) { background: #b91c1c; }
+.sec-badge { display: inline-flex; align-self: start; padding: 5px 11px; border-radius: 999px; font-size: 0.78rem; font-weight: 700; }
+.sec-badge.on { background: var(--success-bg); color: #166534; border: 1px solid #bbf7d0; }
+.sec-badge.off { background: var(--warning-bg); color: #92400e; border: 1px solid #fde68a; }
+
+.sec-backdrop { position: fixed; inset: 0; z-index: 300; display: grid; place-items: center; padding: 18px; background: rgba(15, 23, 42, 0.5); backdrop-filter: blur(3px); }
+.sec-modal { width: min(100%, 520px); max-height: 90vh; overflow-y: auto; padding: 22px; background: var(--surface); border: 1px solid var(--border); border-radius: 16px; box-shadow: 0 24px 60px rgba(15, 23, 42, 0.25); outline: none; }
+.sec-modal-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 14px; }
+.sec-modal-head h2 { margin: 0; font-size: 1.05rem; font-weight: 700; color: var(--text-main); }
+.sec-close { width: 32px; height: 32px; border: 0; border-radius: 8px; background: transparent; color: var(--text-muted); font-size: 1.4rem; line-height: 1; cursor: pointer; }
+.sec-close:hover { background: var(--bg-main); color: var(--text-main); }
+
+.sec-audit { display: grid; gap: 16px; }
+.sec-filter { display: grid; gap: 4px; }
+.sec-filter select { height: 38px; border: 1px solid var(--border-strong); border-radius: 9px; background: var(--surface); padding: 0 10px; font-size: 0.85rem; color: var(--text-main); }
+.sec-table-wrap { overflow-x: auto; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); }
+.sec-table { width: 100%; border-collapse: collapse; font-size: 0.82rem; }
+.sec-table th { text-align: left; padding: 10px 12px; background: var(--bg-main); color: var(--text-muted); font-size: 0.7rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; border-bottom: 1px solid var(--border); white-space: nowrap; }
+.sec-table td { padding: 10px 12px; vertical-align: top; border-bottom: 1px solid var(--border); color: var(--text-main); }
+.sec-table tr:last-child td { border-bottom: 0; }
+.sec-muted { color: var(--text-muted); font-size: 0.76rem; margin-top: 2px; overflow-wrap: anywhere; }
+.sec-empty { text-align: center; padding: 22px; }
+.sec-mono { font-family: var(--font-mono); font-size: 0.76rem; white-space: nowrap; }
+.sec-pill { display: inline-block; padding: 2px 9px; border-radius: 999px; font-size: 0.72rem; font-weight: 700; }
+.sec-pill-success { background: var(--success-bg); color: #166534; }
+.sec-pill-failure { background: #fef2f2; color: #b91c1c; }
+.sec-pill-denied { background: var(--warning-bg); color: #92400e; }
+
+@media (max-width: 520px) {
+  .sec-codes { grid-template-columns: 1fr; }
+  .sec-qr { width: 100%; height: auto; max-width: 208px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .sec-modal { transition: none; }
+}

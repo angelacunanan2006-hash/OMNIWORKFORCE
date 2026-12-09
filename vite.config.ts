@@ -28,6 +28,11 @@ export default defineConfig(() => {
         },
       },
     ],
+    build: {
+      // Never ship source maps: they would let anyone reading DevTools see the
+      // original, unminified source code and comments.
+      sourcemap: false,
+    },
     resolve: {
       alias: {
         '@': path.resolve(import.meta.dirname, '.'),

@@ -317,6 +317,19 @@
   font-variant-numeric: tabular-nums;
 }
 
+.analytics-stat-footer small {
+  display: block;
+  margin-top: 2px;
+  font-size: 0.7rem;
+  line-height: 1.35;
+  color: var(--text-muted);
+}
+
+.analytics-run-trend {
+  padding-top: 18px;
+  border-top: 1px solid var(--border);
+}
+
 /* Tables */
 .analytics-table-controls {
   display: flex;
@@ -515,4 +528,39 @@
   .analytics-ai-columns {
     grid-template-columns: 1fr;
   }
+}
+
+
+/* AI briefing: source / focus / time line and data-quality notes */
+.analytics-ai-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+  margin-bottom: 10px;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.analytics-ai-badge {
+  padding: 2px 10px;
+  border-radius: 999px;
+  background: var(--primary-light);
+  color: var(--primary);
+  font-weight: 600;
+}
+
+.analytics-ai-caveats {
+  margin-top: 16px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: var(--bg-main);
+  border: 1px solid var(--border);
+  font-size: 13px;
+  color: var(--text-muted);
+}
+
+.analytics-ai-caveats ul {
+  margin: 6px 0 0;
+  padding-left: 18px;
 }

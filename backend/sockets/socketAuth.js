@@ -17,6 +17,10 @@ export async function socketAuth(socket, next) {
     return next(new Error("Invalid or expired token"));
   }
 
+  if (payload.purpose || payload.mfaSetup) {
+    return next(new Error("Invalid or expired token"));
+  }
+
   try {
     const activeUser = await User.getById(payload.id);
     if (!activeUser) {

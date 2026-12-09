@@ -121,10 +121,22 @@ export async function ensureDatabaseReady() {
         activeDb = pool;
         return activeDb;
       } catch (err) {
+        await pool.end().catch(() => {});
+        // On a hosted deployment a configured-but-unreachable database must be a loud failure.
+        // Silently switching to the throw-away in-memory database would look like it works while
+        // every record vanishes on the next restart (and would skip MFA enforcement).
+        if (String(process.env.VERCEL || "").trim() && String(process.env.ALLOW_EMBEDDED_FALLBACK || "").trim().toLowerCase() !== "true") {
+          readyPromise = null; // let the next request retry
+          const failure = new Error(
+            `DATABASE_URL is set but the database is unreachable (${err.code || err.message}). ` +
+              "Refusing to fall back to the temporary in-memory database on a hosted deployment."
+          );
+          failure.dbUnavailable = true;
+          throw failure;
+        }
         console.log(
           `External PostgreSQL unavailable (${err.code || err.message}); using embedded PostgreSQL (PGlite).`
         );
-        await pool.end().catch(() => {});
       }
     } else {
       console.log("Using embedded PostgreSQL (PGlite).");

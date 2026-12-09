@@ -5,6 +5,7 @@ import bcrypt from "bcryptjs";
 import db, { ensureDatabaseReady } from "./db.js";
 import { initDb } from "./initDb.js";
 import { ROLES } from "../constants/roles.js";
+import { allowDemoPasswords, isHostedDeployment, pickSeedPassword, usableEnvPassword } from "./seed-policy.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -25,13 +26,12 @@ function loadDemoAccounts() {
 
 const UNCLAIMED_PASSWORD_SENTINEL = "!UNCLAIMED!";
 
-const PLACEHOLDER_ENV_RE = /^(?:(?:MY|YOUR)_|CHANGE_?ME|PLACEHOLDER|<.*>)/i;
-
 function readEnvInitialPassword(envValue) {
-  if (db.isEmbedded) return "";
-  const trimmed = String(envValue || "").trim();
-  if (trimmed.length < 8 || PLACEHOLDER_ENV_RE.test(trimmed)) return "";
-  return trimmed;
+  // Locally, the embedded demo database ignores env passwords (AI Studio injects
+  // placeholder secrets). A public hosted deployment must honour them, otherwise the
+  // owner could never replace the well-known demo password.
+  if (db.isEmbedded && !isHostedDeployment()) return "";
+  return usableEnvPassword(envValue);
 }
 
 export async function bootstrapDatabase() {
@@ -61,6 +61,16 @@ export async function bootstrapDatabase() {
     return;
   }
 
+  if (isHostedDeployment() && !configuredAdminPass) {
+    console.warn(
+      allowDemoPasswords()
+        ? "[security] ALLOW_DEMO_ACCOUNTS=true: demo accounts with a publicly known password are ENABLED. " +
+            "Use this only for a short-lived demo, then set ADMIN_INITIAL_PASSWORD and remove it."
+        : "[security] ADMIN_INITIAL_PASSWORD is not set: seed accounts stay locked. " +
+            "Set ADMIN_INITIAL_PASSWORD (and optionally STAFF_INITIAL_PASSWORD) in the hosting environment."
+    );
+  }
+
   const accounts = loadDemoAccounts();
   const client = await db.connect();
   try {
@@ -75,7 +85,12 @@ export async function bootstrapDatabase() {
         typeof account.password === "string" && account.password.trim().length > 0
           ? account.password.trim()
           : "";
-      const effectivePass = envPass.length >= 8 ? envPass : explicitSeedPass;
+      // On a hosted deployment the plain demo password is ignored (see seed-policy.js);
+      // the account then stays locked until ADMIN_INITIAL_PASSWORD is configured.
+      const effectivePass = pickSeedPassword({
+        envPassword: envPass,
+        explicitSeedPassword: explicitSeedPass,
+      });
       const passwordHash = effectivePass
         ? bcrypt.hashSync(effectivePass, 10)
         : UNCLAIMED_PASSWORD_SENTINEL;

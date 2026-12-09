@@ -14,6 +14,8 @@ import AtsPipeline from "./components/ats/AtsPipeline";
 import OwnPayslips from "./components/payroll/OwnPayslips";
 import MainBoard from "./components/mainboard/MainBoard";
 import AnalyticsDashboard from "./components/analytics/AnalyticsDashboard";
+import AuditLogView from "./components/security/AuditLogView";
+import SecurityModal from "./components/security/SecurityModal";
 import GmailPanel from "./components/mail/GmailPanel";
 import ComposeModal from "./components/mail/ComposeModal";
 import AiAgentWorkspace from "./components/agent/AiAgentWorkspace";
@@ -42,6 +44,7 @@ export default function OmniWorkforceApp() {
 	const [activeNav, setActiveNav] = useState("main-dash");
 	const [activeSubTab, setActiveSubTab] = useState("dashboard-view");
 	const [composeOpen, setComposeOpen] = useState(false);
+	const [securityOpen, setSecurityOpen] = useState(false);
 	const [composeRecipientRole, setComposeRecipientRole] = useState("");
 	const [composeSubject, setComposeSubject] = useState("");
 	const [composeBody, setComposeBody] = useState("");
@@ -88,6 +91,7 @@ export default function OmniWorkforceApp() {
 		() => showToast("Referral link copied to clipboard!")
 	);
 	const logout = () => {
+		setSecurityOpen(false);
 		auth.logout();
 		setActiveNav("main-dash");
 		setActiveSubTab("dashboard-view");
@@ -124,6 +128,7 @@ export default function OmniWorkforceApp() {
 		"payroll-messenger": "Team Messenger",
 		"employee-messenger": "Team Messenger",
 		"analytics": "Data & AI Analytics",
+		"admin-audit": "Security Audit Log",
 		"ai-agent": "AI Assistant",
 		"human-agent": "Live Human Support",
 	};
@@ -176,6 +181,7 @@ export default function OmniWorkforceApp() {
 										notificationsState.setNotifDropdownOpen((open) => !open);
 									}}
 									logout={logout}
+									onOpenSecurity={() => setSecurityOpen(true)}
 									aiDockOpen={aiDockOpen}
 									onToggleAiDock={() => setAiDockOpen((open) => !open)}
 									hideAiToggle={activeNav === "ai-agent"}
@@ -288,6 +294,9 @@ export default function OmniWorkforceApp() {
 														onOpenAnalytics={() => switchNavTab("analytics")}
 													/>
 												)}
+												{activeNav === "admin-audit" && auth.role === ROLES.ADMIN && (
+													<AuditLogView authHeader={auth.authHeader} />
+												)}
 												{activeNav === "analytics" && (
 													<AnalyticsDashboard
 														authHeader={auth.authHeader}
@@ -392,6 +401,14 @@ export default function OmniWorkforceApp() {
 						}}
 						onSend={handleSendEmail}
 					/>
+					{securityOpen && auth.loggedIn && (
+						<SecurityModal
+							authHeader={auth.authHeader}
+							account={auth.loggedInEmail}
+							onClose={() => setSecurityOpen(false)}
+							showToast={showToast}
+						/>
+					)}
 					<Toast toasts={toasts} />
 				</div>
 			</div>
