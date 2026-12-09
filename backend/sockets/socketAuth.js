@@ -26,6 +26,9 @@ export async function socketAuth(socket, next) {
     if (!activeUser) {
       return next(new Error("Account is no longer active"));
     }
+    if ((Number(payload.sv) || 0) !== (Number(activeUser.session_version) || 0)) {
+      return next(new Error("Your sign-in has ended"));
+    }
     socket.user = {
       id: activeUser.id,
       email: activeUser.email,

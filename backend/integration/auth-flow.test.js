@@ -12,6 +12,7 @@
 import test, { after, before, mock } from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
+import jwt from "jsonwebtoken";
 
 process.env.JWT_SECRET = "integration-test-secret-0123456789abcdef";
 delete process.env.JWT_SECRET_EPHEMERAL;
@@ -359,4 +360,73 @@ test("rate-limit counters are shared between server instances when a real databa
     await a.resetKey("1.2.3.4");
     assert.equal((await b.increment("1.2.3.4")).totalHits, 1);
   }
+});
+
+test("a password change ends every older sign-in at once, and only the new one keeps working", async () => {
+  const admin = globalThis.__adminToken; // the Admin session kept from the earlier MFA test
+  const created = await createUser(admin, "session.check@omniworkforce.ph", "Agent/Employee");
+  const first = await login("session.check@omniworkforce.ph", "Sup3r-secret-pass");
+  assert.equal(first.status, 200, JSON.stringify(first.body));
+  const oldToken = first.body.token;
+  assert.equal((await call("GET", "/api/notifications", { token: oldToken })).status, 200);
+
+  // The person changes their own password: the browser gets a fresh token, the old one dies.
+  const changed = await call("PATCH", "/api/users/me/password", {
+    token: oldToken,
+    body: { currentPassword: "Sup3r-secret-pass", newPassword: "river-lamp-stone-47" },
+  });
+  assert.equal(changed.status, 200, JSON.stringify(changed.body));
+  assert.ok(changed.body.token, "a fresh token is returned so this browser stays signed in");
+  const stale = await call("GET", "/api/notifications", { token: oldToken });
+  assert.equal(stale.status, 401);
+  assert.equal(stale.body.code, "SESSION_ENDED");
+  assert.equal((await call("GET", "/api/notifications", { token: changed.body.token })).status, 200);
+
+  // The Admin Office resets the password (a lost or stolen account): that sign-in ends too.
+  const reset = await call("PATCH", `/api/users/${created.id}/password`, { token: admin, body: { password: "another-long-passphrase-9" } });
+  assert.equal(reset.status, 200, JSON.stringify(reset.body));
+  assert.equal((await call("GET", "/api/notifications", { token: changed.body.token })).status, 401);
+
+  // Signing in again works with the new password, and the old password no longer does.
+  assert.equal((await login("session.check@omniworkforce.ph", "river-lamp-stone-47")).status, 401);
+  assert.equal((await login("session.check@omniworkforce.ph", "another-long-passphrase-9")).status, 200);
+});
+
+test("sign-ins issued before this feature existed (no version number) keep working until the password changes", async () => {
+  const created = await createUser(globalThis.__adminToken, "legacy.token@omniworkforce.ph", "Agent/Employee");
+  const legacy = jwt.sign({ id: created.id, email: created.email, role: created.role }, process.env.JWT_SECRET, { algorithm: "HS256", expiresIn: "5m" });
+  assert.equal((await call("GET", "/api/notifications", { token: legacy })).status, 200);
+  // ...but a token that claims an older version than the account has is refused.
+  await db.query("UPDATE users SET session_version = 3 WHERE id = $1", [created.id]);
+  assert.equal((await call("GET", "/api/notifications", { token: legacy })).status, 401);
+});
+
+test("an Admin clearing someone's MFA also ends that person's current sign-ins", async () => {
+  const admin = globalThis.__adminToken; // the Admin session kept from the earlier MFA test
+  const created = await createUser(admin, "mfa.revoke@omniworkforce.ph", "Agent/Employee");
+  const session = (await login("mfa.revoke@omniworkforce.ph", "Sup3r-secret-pass")).body.token;
+  await enrol(session);
+  const twoStep = await login("mfa.revoke@omniworkforce.ph", "Sup3r-secret-pass");
+  assert.equal(twoStep.body.mfaRequired, true);
+  const cleared = await call("DELETE", `/api/users/${created.id}/mfa`, { token: admin });
+  assert.equal(cleared.status, 200, JSON.stringify(cleared.body));
+  assert.equal((await call("GET", "/api/notifications", { token: session })).status, 401);
+});
+
+test("weak or guessable passwords are refused when creating an account and when changing a password", async () => {
+  const admin = globalThis.__adminToken; // the Admin session kept from the earlier MFA test
+  const make = (email, password) => call("POST", "/api/users", { token: admin, body: { email, role: "Agent/Employee", password } });
+  assert.equal((await make("weak1@omniworkforce.ph", "short1")).status, 400);
+  const common = await make("weak2@omniworkforce.ph", "Password1234");
+  assert.equal(common.status, 400);
+  assert.match(common.body.error, /too common/);
+  const named = await make("maria.santos@omniworkforce.ph", "maria.santos-2026");
+  assert.equal(named.status, 400);
+  assert.match(named.body.error, /email name/);
+  assert.equal((await make("strong1@omniworkforce.ph", "river-lamp-stone-47")).status, 201);
+
+  const user = (await login("strong1@omniworkforce.ph", "river-lamp-stone-47")).body.token;
+  const weakChange = await call("PATCH", "/api/users/me/password", { token: user, body: { currentPassword: "river-lamp-stone-47", newPassword: "password123456" } });
+  assert.equal(weakChange.status, 400);
+  assert.equal((await call("GET", "/api/notifications", { token: user })).status, 200, "a refused change must not end the session");
 });

@@ -42,6 +42,13 @@ export async function requireAuth(req, res, next) {
     if (!activeUser) {
       return res.status(401).json({ error: "Account is no longer active. Please sign in again." });
     }
+    // A token issued before the last password change / Admin MFA reset carries an older number.
+    if ((Number(payload.sv) || 0) !== (Number(activeUser.session_version) || 0)) {
+      return res.status(401).json({
+        error: "Your sign-in has ended. Please sign in again.",
+        code: "SESSION_ENDED",
+      });
+    }
     req.user = {
       id: activeUser.id,
       email: activeUser.email,

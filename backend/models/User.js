@@ -11,7 +11,7 @@ const User = {
   },
 
   async getById(id) {
-    const { rows } = await db.query("SELECT id, email, role, created_at FROM users WHERE id = $1", [id]);
+    const { rows } = await db.query("SELECT id, email, role, created_at, session_version FROM users WHERE id = $1", [id]);
     return rows[0];
   },
 
@@ -87,7 +87,8 @@ const User = {
 
       await client.query(
         `UPDATE users
-         SET password = $1, failed_login_attempts = 0, locked_until = NULL
+         SET password = $1, failed_login_attempts = 0, locked_until = NULL,
+             session_version = session_version + 1
          WHERE id = $2`,
         [hashedPassword, reset.user_id]
       );
@@ -182,13 +183,15 @@ const User = {
     return rowCount > 0;
   },
 
-  async disableMfa(id) {
+  // revokeSessions: an Admin clearing someone else's MFA also ends that person's current sign-ins.
+  async disableMfa(id, { revokeSessions = false } = {}) {
     await db.query(
       `UPDATE users
        SET mfa_enabled = false, mfa_secret = NULL, mfa_last_step = 0,
-           mfa_recovery = '[]'::jsonb, mfa_enabled_at = NULL
+           mfa_recovery = '[]'::jsonb, mfa_enabled_at = NULL,
+           session_version = session_version + CASE WHEN $2 THEN 1 ELSE 0 END
        WHERE id = $1`,
-      [id]
+      [id, Boolean(revokeSessions)]
     );
   },
 
@@ -331,8 +334,9 @@ const User = {
   async updatePassword(id, newPassword) {
     const hashed = bcrypt.hashSync(newPassword, 12);
     const { rows } = await db.query(
-      `UPDATE users SET password = $1, password_claimed = true, failed_login_attempts = 0, locked_until = NULL
-       WHERE id = $2 RETURNING id, email, role, created_at`,
+      `UPDATE users SET password = $1, password_claimed = true, failed_login_attempts = 0, locked_until = NULL,
+              session_version = session_version + 1
+       WHERE id = $2 RETURNING id, email, role, created_at, session_version`,
       [hashed, id]
     );
     return rows[0];

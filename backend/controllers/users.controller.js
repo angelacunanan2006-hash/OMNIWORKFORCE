@@ -2,6 +2,7 @@ import jwt from "jsonwebtoken";
 import db from "../config/db.js";
 import User from "../models/User.js";
 import { asyncHandler } from "../middleware/asyncHandler.js";
+import { validatePassword } from "../services/password-policy.js";
 import { TurnstileVerificationError, verifyTurnstile } from "../services/turnstile.js";
 import {
   consumeVerifiedCaptchaToken,
@@ -35,14 +36,8 @@ const PRIVILEGED_ROLES = new Set([ROLES.ADMIN, ROLES.PAYROLL]);
 const TURNSTILE_KEY_PATTERN = /^[0-3]x[A-Za-z0-9_-]{20,}$/;
 const PLACEHOLDER_ENV_RE = /^(?:(?:MY|YOUR)_|CHANGE_?ME|PLACEHOLDER|<.*>)/i;
 
-function validatePasswordStrength(password) {
-  if (typeof password !== "string" || password.length < MIN_PASSWORD_LENGTH) {
-    return `Password must be at least ${MIN_PASSWORD_LENGTH} characters long.`;
-  }
-  if (password.length > 128) {
-    return "Password must be 128 characters or fewer.";
-  }
-  return null;
+function validatePasswordStrength(password, context) {
+  return validatePassword(password, context);
 }
 
 function sessionExpiresIn() {
@@ -52,7 +47,9 @@ function sessionExpiresIn() {
 
 function signSession(user, extraClaims = {}, expiresIn = sessionExpiresIn()) {
   return jwt.sign(
-    { id: user.id, email: user.email, role: user.role, ...extraClaims },
+    // sv = the account's session version when this token was issued. A password change or an
+    // Admin MFA reset raises the stored number, which ends every older token straight away.
+    { id: user.id, email: user.email, role: user.role, sv: Number(user.session_version) || 0, ...extraClaims },
     process.env.JWT_SECRET,
     { algorithm: "HS256", expiresIn }
   );
@@ -71,6 +68,7 @@ function publicUser(user) {
     mfa_recovery: _mfaRecovery,
     mfa_enabled_at: _mfaAt,
     database_now: _now,
+    session_version: _sessionVersion,
     ...safe
   } = user;
   return safe;
@@ -299,7 +297,7 @@ export const loginMfa = asyncHandler(async (req, res) => {
     details: { mfa: method, ...(recoveryLeft !== undefined ? { recoveryCodesLeft: recoveryLeft } : {}) },
   });
   const full = await User.getById(row.id);
-  res.json({ token: signSession(full), user: { ...full, mfa_enabled: true } });
+  res.json({ token: signSession(full), user: { ...publicUser(full), mfa_enabled: true } });
 });
 
 export const getMfaStatus = asyncHandler(async (req, res) => {
@@ -346,7 +344,7 @@ export const enableMfa = asyncHandler(async (req, res) => {
   // The recovery codes are shown exactly once; only their salted hashes are stored.
   // A full session replaces the enrolment-only one the browser may have been holding.
   const full = await User.getById(req.user.id);
-  res.json({ enabled: true, recoveryCodes: codes, token: signSession(full), user: { ...full, mfa_enabled: true } });
+  res.json({ enabled: true, recoveryCodes: codes, token: signSession(full), user: { ...publicUser(full), mfa_enabled: true } });
 });
 
 export const disableMfa = asyncHandler(async (req, res) => {
@@ -372,7 +370,7 @@ export const disableMfa = asyncHandler(async (req, res) => {
 export const adminResetMfa = asyncHandler(async (req, res) => {
   const target = await User.getById(req.params.id);
   if (!target) return res.status(404).json({ error: "User not found" });
-  await User.disableMfa(target.id);
+  await User.disableMfa(target.id, { revokeSessions: true });
   await recordAudit(req, { action: "user.mfa.reset", entityType: "user", entityId: target.id });
   res.json({ reset: true });
 });
@@ -431,7 +429,7 @@ export const resetPassword = asyncHandler(async (req, res) => {
 // Self-service password change for any authenticated user (requires current password)
 export const changeOwnPassword = asyncHandler(async (req, res) => {
   const { currentPassword, newPassword } = req.body || {};
-  const strengthError = validatePasswordStrength(newPassword);
+  const strengthError = validatePasswordStrength(newPassword, { email: req.user.email });
   if (typeof currentPassword !== "string" || !currentPassword) {
     return res.status(400).json({ error: "Current password is required." });
   }
@@ -444,8 +442,9 @@ export const changeOwnPassword = asyncHandler(async (req, res) => {
     return res.status(401).json({ error: "Current password is incorrect." });
   }
 
-  await User.updatePassword(req.user.id, newPassword);
-  res.json({ message: "Your password has been updated." });
+  const updated = await User.updatePassword(req.user.id, newPassword);
+  // Every older sign-in just ended; hand this browser a fresh token so it is not logged out.
+  res.json({ message: "Your password has been updated.", token: signSession(updated) });
 });
 
 // Enforces strict privilege boundaries:
@@ -461,7 +460,7 @@ export const create = asyncHandler(async (req, res) => {
   if (!ALL_ROLES.includes(role)) {
     return res.status(400).json({ error: "Please select a valid organization role." });
   }
-  const strengthError = validatePasswordStrength(password);
+  const strengthError = validatePasswordStrength(password, { email: rawEmail });
   if (strengthError) {
     return res.status(400).json({ error: strengthError });
   }
@@ -515,7 +514,8 @@ export const update = asyncHandler(async (req, res) => {
 
 export const changePassword = asyncHandler(async (req, res) => {
   const { password } = req.body || {};
-  const strengthError = validatePasswordStrength(password);
+  const target = await User.getById(req.params.id);
+  const strengthError = validatePasswordStrength(password, { email: target?.email });
   if (strengthError) {
     return res.status(400).json({ error: strengthError });
   }

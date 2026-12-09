@@ -178,8 +178,8 @@ export function AdminUsersPage({
 
   const handleResetUserPassword = async (event) => {
     event.preventDefault();
-    if (!selectedUser || resetPasswordValue.length < 8) {
-      setProfileError("New password must be at least 8 characters.");
+    if (!selectedUser || resetPasswordValue.length < 10) {
+      setProfileError("New password must be at least 10 characters.");
       return;
     }
     setProfileSaving(true);
@@ -216,7 +216,7 @@ export function AdminUsersPage({
           <div className="admin-form-grid">
             <label>Email<input required type="email" value={email} onChange={(event) => setEmail(event.target.value)} /></label>
             <label>Role<select value={role} onChange={(event) => setRole(event.target.value)}>{assignableRoles.map((item) => <option key={item}>{item}</option>)}</select></label>
-            <label>Temporary password<input required minLength={8} placeholder="At least 8 characters" type="password" value={password} onChange={(event) => setPassword(event.target.value)} /></label>
+            <label>Temporary password<input required minLength={10} placeholder="At least 10 characters" type="password" value={password} onChange={(event) => setPassword(event.target.value)} /></label>
           </div>
           {createError && <div className="admin-inline-error" role="alert">{createError}</div>}
           <div className="admin-form-actions">
@@ -261,7 +261,7 @@ export function AdminUsersPage({
                   Reset Password
                   <input
                     type="password"
-                    minLength={8}
+                    minLength={10}
                     required
                     placeholder="New password (min 8 chars)"
                     value={resetPasswordValue}
@@ -273,7 +273,7 @@ export function AdminUsersPage({
                 <button
                   type="submit"
                   className="btn-primary btn-small"
-                  disabled={profileSaving || resetPasswordValue.length < 8}
+                  disabled={profileSaving || resetPasswordValue.length < 10}
                 >
                   Reset Password
                 </button>

@@ -234,8 +234,8 @@ export default function LoginView({
   const handleClaimWorkspacePassword = async (event) => {
     event.preventDefault();
     setSetupError("");
-    if (setupPassword.length < 8) {
-      setSetupError("Choose a strong password of at least 8 characters.");
+    if (setupPassword.length < 10) {
+      setSetupError("Choose a strong password of at least 10 characters.");
       return;
     }
     if (setupPassword !== setupConfirm) {
@@ -377,7 +377,7 @@ export default function LoginView({
                     onChange={(event) => setSetupPassword(event.target.value)}
                     autoComplete="new-password"
                     required
-                    minLength={8}
+                    minLength={10}
                   />
                 </div>
 
@@ -394,7 +394,7 @@ export default function LoginView({
                     onChange={(event) => setSetupConfirm(event.target.value)}
                     autoComplete="new-password"
                     required
-                    minLength={8}
+                    minLength={10}
                   />
                 </div>
 

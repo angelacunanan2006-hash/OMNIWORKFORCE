@@ -2,7 +2,8 @@ import { createHash, randomBytes } from "node:crypto";
 
 export const PASSWORD_RESET_TOKEN_TTL_MS = 30 * 60 * 1000;
 export const PASSWORD_RESET_MIN_INTERVAL_MS = 60 * 1000;
-export const MIN_PASSWORD_LENGTH = 8;
+// The password rules live in password-policy.js; re-exported so older imports keep working.
+export { MIN_PASSWORD_LENGTH } from "./password-policy.js";
 
 export function createPasswordResetToken() {
   const token = randomBytes(32).toString("base64url");

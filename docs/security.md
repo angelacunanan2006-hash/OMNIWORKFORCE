@@ -62,6 +62,10 @@ The page's JavaScript is always readable by anyone, so nothing secret may live i
 | No record of who viewed or changed payroll data | Misuse could not be traced | Append-only audit log with an Admin-only viewer |
 | Rate-limit counters lived inside each serverless instance | Limit could be multiplied by the number of instances | Counters stored in the database |
 | A broken `DATABASE_URL` silently produced an empty in-memory database | Looks like data loss, and accounts reset | 503 on Vercel; `npm run db:check` tells you what is wrong |
+| A changed or reset password did not end the old sign-ins | A stolen session survived until it expired (8 hours) | Each account has a session number; tokens carry it; a password change/reset or an Admin MFA reset ends every older token at once (tested) |
+| Passwords only needed 8 characters, and `Password123` was allowed | Easy guessing | 10+ characters, common/keyboard-run/email-based passwords refused (`password-policy.js`, tested) |
+| No automatic tests on GitHub | A broken change could reach the live site unnoticed | GitHub Actions runs type check, 129 tests, the build and a no-source-maps check on every push |
+| Nothing warned if the login-signing secret was missing or weak | A guessable secret lets anyone forge an Admin sign-in | The Admin analytics page shows the secret's strength (never the value) |
 
 ## Owner checklist for a public Vercel deployment
 
@@ -114,10 +118,11 @@ are refused (503) rather than allowed without the second step.
 
 ## Known limitations (honest list)
 
-- **Not verified on a live Vercel deployment:** that Vercel applies the `vercel.json` security
-  headers (they were tested on a local copy served with the same header values, with no CSP
-  violations), the real Cloudflare Turnstile widget, and a real Gemini call (the Gemini code path
-  was tested with a stand-in client; the prompt was checked to contain no personal data).
+- **Checked on Vercel:** the security headers (CSP, frame, HSTS, no-sniff, referrer, permissions) are
+  returned by a real Vercel preview deployment for pages and by the production API; source maps return
+  404. **Still not verified live:** the real Cloudflare Turnstile widget (the built-in puzzle is used
+  unless Turnstile is configured) and a real Gemini call (the Gemini code path was tested with a
+  stand-in client; the prompt was checked to contain no personal data).
 - Rate limits and the audit log need a persistent `DATABASE_URL`. On the in-memory database they work
   only inside one running server and disappear on restart. The Admin's analytics page says so.
 - A Vercel Firewall rate-limit rule is not part of the code; add it in the Vercel dashboard
@@ -129,5 +134,18 @@ are refused (503) rather than allowed without the second step.
   preview can embed it; the Vercel deployment does not.
 - Socket.IO live updates do not run on Vercel functions (REST still works).
 - A strict CSP cannot stop every injection by itself; it is a second layer behind React's escaping.
-- Authentication tokens are stateless: a signed-in session cannot be revoked before it expires
-  (default 8 hours), although deleted or demoted accounts are rejected on the next request.
+- Sign-ins are stateless tokens (default 8 hours). They end immediately when the account is deleted or
+  demoted, when its password is changed or reset, or when an Admin clears its two-step setup (each
+  account has a session number that is raised on those events). There is still no "sign out
+  everywhere" button and no per-device list. The 5-minute window between the password step and the
+  code step is not re-checked against a password change.
+- Passwords need 10+ characters and must not be a common password, a keyboard run, or contain the
+  person's email name. There is no check against the full list of leaked passwords (that needs an
+  outside service) and no forced periodic change (NIST advises against it).
+- The built-in puzzle (used when Turnstile is not configured) remembers used answers inside each
+  server instance, so one solved puzzle could be reused across instances until it expires (15 minutes).
+  The login limits, the per-account lockout and the Firewall rule still apply to every attempt.
+- Backups: a free Supabase project has no restorable backups. Export your data regularly, or use a
+  paid plan, before storing real payroll data.
+- Use a **different** `JWT_SECRET` for Preview deployments than for Production (or set it for
+  Production only), so a test deployment's sign-in can never be accepted by the live site.

@@ -1,0 +1,50 @@
+# Runs on every push and pull request. A change that breaks a test or the build is flagged
+# before it can reach the live site (Vercel deploys from main).
+name: CI
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test-and-build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - uses: oven-sh/setup-bun@v2
+
+      - name: Install (exact versions from bun.lock)
+        run: bun install --frozen-lockfile
+
+      - name: Type check
+        run: bun run lint
+
+      - name: Tests (security, sign-in, audit log, analytics)
+        run: bun run test
+
+      - name: Production build
+        run: bun run build
+
+      - name: Production build must not ship source maps
+        run: |
+          if find dist -name '*.map' | grep -q .; then
+            echo "Source maps found in dist/ - they would expose the source code."; exit 1
+          fi
+
+      - name: Known-vulnerability check on dependencies
+        run: bun audit --audit-level=high
+        continue-on-error: true

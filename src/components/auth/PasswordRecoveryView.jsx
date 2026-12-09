@@ -105,7 +105,7 @@ export default function PasswordRecoveryView({ token = "", onBack }) {
           </>
         ) : (
           <form onSubmit={submitNewPassword}>
-            <p className="recovery-description">Choose a new password with at least 8 characters. This link expires after 30 minutes and can only be used once.</p>
+            <p className="recovery-description">Choose a new password with at least 10 characters. This link expires after 30 minutes and can only be used once.</p>
             <div className="form-group">
               <label className="form-label" htmlFor="newPassword">New password</label>
               <input
