@@ -1,0 +1,125 @@
+:root {
+	--bg-main: #f8fafc;
+	--surface: #ffffff;
+	--surface-card: #ffffff;
+	--border: #e2e8f0;
+	--border-strong: #cbd5e1;
+	--text-main: #0f172a;
+	--text-muted: #64748b;
+	--primary: #2563eb;
+	--primary-hover: #1d4ed8;
+	--primary-light: #eff6ff;
+	--primary-border: #bfdbfe;
+	--success: #16a34a;
+	--success-bg: #f0fdf4;
+	--warning: #d97706;
+	--warning-bg: #fffbeb;
+	--danger: #dc2626;
+	--accent-cyan: #0284c7;
+	--font-sans: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+	--font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, monospace;
+	--shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.04);
+	--shadow: 0 1px 3px rgba(15, 23, 42, 0.06), 0 1px 2px rgba(15, 23, 42, 0.04);
+	--shadow-lg: 0 14px 36px -10px rgba(15, 23, 42, 0.14), 0 4px 12px -4px rgba(15, 23, 42, 0.06);
+}
+
+*,
+*::before,
+*::after {
+	box-sizing: border-box;
+}
+
+html,
+body {
+	margin: 0;
+	padding: 0;
+	width: 100%;
+	overflow-x: clip;
+	font-family: var(--font-sans);
+	color: var(--text-main);
+	background-color: var(--bg-main);
+	-webkit-font-smoothing: antialiased;
+	-moz-osx-font-smoothing: grayscale;
+	text-rendering: optimizeLegibility;
+}
+
+:where(.owf *) {
+	box-sizing: border-box;
+	margin: 0;
+	padding: 0;
+}
+
+:where(.owf button, .owf input, .owf select, .owf textarea) {
+	font-family: inherit;
+}
+
+.owf :is(button, a, input, select, textarea, [tabindex]):focus-visible {
+	outline: none;
+	box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.24);
+}
+
+.owf {
+	background: var(--bg-main);
+	color: var(--text-main);
+	font-family: var(--font-sans);
+	min-height: 100vh;
+	width: 100%;
+	max-width: 100%;
+	overflow-x: clip;
+	line-height: 1.5;
+}
+
+.owf h1,
+.owf h2,
+.owf h3,
+.owf h4 {
+	letter-spacing: -0.02em;
+	text-wrap: balance;
+}
+
+.owf code,
+.owf time,
+.metric-value,
+.board-kpi-value,
+.analytics-kpi-value,
+.gmail-date,
+.payroll-run-total strong,
+.payroll-slip-net strong {
+	font-variant-numeric: tabular-nums;
+}
+
+.owf ::-webkit-scrollbar {
+	width: 8px;
+	height: 8px;
+}
+
+.owf ::-webkit-scrollbar-track {
+	background: transparent;
+}
+
+.owf ::-webkit-scrollbar-thumb {
+	background: rgba(100, 116, 139, 0.28);
+	border-radius: 999px;
+	border: 2px solid transparent;
+	background-clip: content-box;
+}
+
+.owf ::-webkit-scrollbar-thumb:hover {
+	background: rgba(100, 116, 139, 0.45);
+	background-clip: content-box;
+}
+
+.icon {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	width: 17px;
+	height: 17px;
+	vertical-align: middle;
+	fill: none;
+	stroke: currentColor;
+	stroke-width: 1.85;
+	stroke-linecap: round;
+	stroke-linejoin: round;
+	flex-shrink: 0;
+}

@@ -1,0 +1,157 @@
+import pg from "pg";
+import { PGlite } from "@electric-sql/pglite";
+import "dotenv/config";
+
+const { Pool } = pg;
+
+function isValidPostgresUrl(raw) {
+  if (!raw || typeof raw !== "string") return false;
+  const trimmed = raw.trim();
+  if (!/^postgres(ql)?:\/\//i.test(trimmed)) return false;
+  try {
+    const parsed = new URL(trimmed);
+    const host = (parsed.hostname || "").toLowerCase();
+    if (!host || host === "base" || host === "host" || host === "hostname") {
+      return false;
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function createEmbeddedDb() {
+  // Embedded in-memory PostgreSQL (PGlite WASM) so the full SQL schema,
+  // constraints, transactions, and queries run without an external database.
+  const pglite = new PGlite();
+  let lockChain = Promise.resolve();
+
+  const isMultiStatementScript = (sql, params) => {
+    if (params && params.length > 0) return false;
+    const stripped = sql.replace(/--[^\n]*/g, "").trim();
+    const statements = stripped
+      .split(";")
+      .map((s) => s.trim())
+      .filter(Boolean);
+    return statements.length > 1;
+  };
+
+  const runQuery = async (sql, params) => {
+    await pglite.waitReady;
+    if (isMultiStatementScript(sql, params)) {
+      await pglite.exec(sql);
+      return { rows: [], rowCount: 0 };
+    }
+    const result = await pglite.query(sql, params);
+    const rows = result.rows || [];
+    const rowCount =
+      typeof result.affectedRows === "number" ? result.affectedRows : rows.length;
+    return { rows, rowCount };
+  };
+
+  const acquireClient = async () => {
+    let releaseLock;
+    const nextLock = new Promise((resolve) => {
+      releaseLock = resolve;
+    });
+    const prevLock = lockChain;
+    lockChain = lockChain.then(() => nextLock);
+    await prevLock;
+
+    let released = false;
+    return {
+      query: (sql, params) => runQuery(sql, params),
+      release: () => {
+        if (!released) {
+          released = true;
+          releaseLock();
+        }
+      },
+    };
+  };
+
+  return {
+    isEmbedded: true,
+    query: async (sql, params) => {
+      const client = await acquireClient();
+      try {
+        return await client.query(sql, params);
+      } finally {
+        client.release();
+      }
+    },
+    connect: () => acquireClient(),
+    on: () => {},
+  };
+}
+
+let activeDb = null;
+let readyPromise = null;
+
+export async function ensureDatabaseReady() {
+  if (readyPromise) return readyPromise;
+  readyPromise = (async () => {
+    const rawUrl = (process.env.DATABASE_URL || "")
+      .trim()
+      .replace(/^["']|["']$/g, "")
+      .trim();
+    if (isValidPostgresUrl(rawUrl)) {
+      const parsedDbUrl = new URL(rawUrl);
+      const dbHost = (parsedDbUrl.hostname || "").toLowerCase();
+      const sslMode = (parsedDbUrl.searchParams.get("sslmode") || "").toLowerCase();
+      const isLocalHost =
+        dbHost === "localhost" || dbHost === "127.0.0.1" || dbHost === "::1";
+      const useSsl =
+        sslMode === "disable"
+          ? false
+          : sslMode === "require" || sslMode === "verify-ca" || sslMode === "verify-full" || !isLocalHost;
+
+      const pool = new Pool({
+        connectionString: rawUrl,
+        ssl: useSsl ? { rejectUnauthorized: false } : false,
+        connectionTimeoutMillis: 5000,
+      });
+
+      pool.on("error", (err) => {
+        console.error("Unexpected error on an idle Postgres client:", err);
+      });
+
+      try {
+        await pool.query("SELECT 1");
+        activeDb = pool;
+        return activeDb;
+      } catch (err) {
+        console.log(
+          `External PostgreSQL unavailable (${err.code || err.message}); using embedded PostgreSQL (PGlite).`
+        );
+        await pool.end().catch(() => {});
+      }
+    } else {
+      console.log("Using embedded PostgreSQL (PGlite).");
+    }
+
+    activeDb = createEmbeddedDb();
+    return activeDb;
+  })();
+  return readyPromise;
+}
+
+const db = {
+  get isEmbedded() {
+    return Boolean(activeDb?.isEmbedded);
+  },
+  query: async (sql, params) => {
+    const instance = await ensureDatabaseReady();
+    return instance.query(sql, params);
+  },
+  connect: async () => {
+    const instance = await ensureDatabaseReady();
+    return instance.connect();
+  },
+  on: (...args) => {
+    if (activeDb?.on) return activeDb.on(...args);
+    return undefined;
+  },
+};
+
+export default db;

@@ -1,0 +1,382 @@
+.bpo-payroll-page {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+}
+
+.bpo-company-banner {
+  padding: 20px 24px;
+  margin-bottom: 20px;
+  border: 1px solid #dbeafe;
+  background: linear-gradient(135deg, #ffffff 0%, #f8fbff 100%);
+}
+
+.bpo-company-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+  padding-bottom: 16px;
+  border-bottom: 1px solid var(--border);
+  margin-bottom: 16px;
+}
+
+.bpo-company-brand {
+  display: flex;
+  align-items: center;
+  gap: 13px;
+}
+
+.bpo-company-emblem {
+  width: 42px;
+  height: 42px;
+  border-radius: 11px;
+  background: #1d4ed8;
+  color: #ffffff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.bpo-company-brand h2 {
+  margin: 0 0 3px;
+  font-size: 1.04rem;
+  font-weight: 700;
+  color: var(--text-main);
+}
+
+.bpo-company-brand p {
+  margin: 0;
+  font-size: 0.8rem;
+  color: var(--text-muted);
+}
+
+.bpo-cutoff-tag {
+  font-family: var(--font-mono);
+  font-size: 0.74rem;
+  font-weight: 600;
+  color: #1d4ed8;
+  background: #eff6ff;
+  border: 1px solid #bfdbfe;
+  padding: 6px 11px;
+  border-radius: 8px;
+  white-space: nowrap;
+}
+
+.bpo-company-meta-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 14px 18px;
+  margin: 0;
+}
+
+.bpo-company-meta-grid dt {
+  font-size: 0.69rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--text-muted);
+  margin-bottom: 4px;
+}
+
+.bpo-company-meta-grid dd {
+  margin: 0;
+  font-size: 0.81rem;
+  font-weight: 600;
+  color: var(--text-main);
+  line-height: 1.4;
+}
+
+.bpo-company-meta-grid dd.mono,
+.bpo-gov-ids-grid dd.mono {
+  font-family: var(--font-mono);
+  font-size: 0.77rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.bpo-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 16px;
+  margin-bottom: 18px;
+}
+
+.bpo-kpi-card {
+  padding: 18px 20px;
+  display: flex;
+  flex-direction: column;
+}
+
+.metric-icon-tile.amber {
+  background: #fffbeb;
+  color: #d97706;
+}
+
+.bpo-money-value {
+  font-size: 1.45rem;
+  font-weight: 800;
+  letter-spacing: -0.025em;
+  color: var(--text-main);
+  font-variant-numeric: tabular-nums;
+  line-height: 1.2;
+}
+
+.bpo-money-value.ded {
+  color: #b45309;
+}
+
+.bpo-money-value.net {
+  color: #047857;
+}
+
+.bpo-dept-breakdown-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 14px;
+  margin-bottom: 22px;
+}
+
+.bpo-dept-card {
+  padding: 15px 17px;
+  text-align: left;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease, background-color 0.15s ease;
+}
+
+.bpo-dept-card:hover {
+  border-color: #93c5fd;
+  background: #fbfdff;
+}
+
+.bpo-dept-card.active {
+  border-color: var(--primary);
+  background: #eff6ff;
+  box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.12);
+}
+
+.bpo-dept-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.bpo-dept-card-head strong {
+  font-size: 0.88rem;
+  font-weight: 700;
+  color: var(--text-main);
+}
+
+.bpo-dept-card.active .bpo-dept-card-head strong {
+  color: var(--primary);
+}
+
+.bpo-dept-count {
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: var(--primary);
+  background: #eff6ff;
+  padding: 2px 7px;
+  border-radius: 6px;
+}
+
+.bpo-dept-card.active .bpo-dept-count {
+  background: #ffffff;
+}
+
+.bpo-dept-card small {
+  font-size: 0.74rem;
+  color: var(--text-muted);
+}
+
+.bpo-dept-net {
+  margin-top: 6px;
+  font-family: var(--font-mono);
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: #047857;
+  font-variant-numeric: tabular-nums;
+}
+
+.dept-tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 9px;
+  border-radius: 6px;
+  font-size: 0.73rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.dept-tag.employee {
+  background: #eff6ff;
+  color: #1d4ed8;
+  border: 1px solid #dbeafe;
+}
+
+.dept-tag.recruitment {
+  background: #f5f3ff;
+  color: #6d28d9;
+  border: 1px solid #ede9fe;
+}
+
+.dept-tag.hr {
+  background: #ecfdf5;
+  color: #047857;
+  border: 1px solid #d1fae5;
+}
+
+.dept-tag.payroll {
+  background: #fffbeb;
+  color: #b45309;
+  border: 1px solid #fde68a;
+}
+
+.dept-tag.admin {
+  background: #f1f5f9;
+  color: #334155;
+  border: 1px solid #cbd5e1;
+}
+
+.bpo-shift-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.bpo-shift-cell strong {
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: var(--text-main);
+}
+
+.bpo-shift-cell small {
+  font-size: 0.73rem;
+  color: var(--text-muted);
+}
+
+.mono-cell {
+  font-family: var(--font-mono);
+  font-size: 0.81rem;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.mono-cell.net-cell {
+  font-weight: 700;
+  color: #047857;
+}
+
+.bpo-payroll-table {
+  width: 100%;
+  min-width: 780px;
+}
+
+.bpo-payroll-table th,
+.bpo-payroll-table td {
+  vertical-align: middle;
+}
+
+.bpo-payroll-modal-card {
+  width: min(100%, 640px);
+}
+
+.bpo-breakdown-two-col {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.bpo-breakdown-box {
+  padding: 13px 14px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: #f8fafc;
+}
+
+.bpo-breakdown-box h4 {
+  margin: 0 0 10px;
+  font-size: 0.72rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.045em;
+  color: var(--text-muted);
+}
+
+.bpo-breakdown-box ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.bpo-breakdown-box li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 0.8rem;
+  color: var(--text-main);
+}
+
+.bpo-breakdown-box li strong {
+  font-family: var(--font-mono);
+  font-size: 0.79rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.bpo-breakdown-total {
+  margin-top: 4px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border);
+  font-weight: 700;
+}
+
+.bpo-breakdown-total.ded strong {
+  color: #b45309;
+}
+
+.bpo-net-strip {
+  margin-top: 12px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 15px;
+  border-radius: 10px;
+  background: #ecfdf5;
+  border: 1px solid #a7f3d0;
+  color: #065f46;
+  font-size: 0.84rem;
+  font-weight: 700;
+}
+
+.bpo-net-strip strong {
+  font-family: var(--font-mono);
+  font-size: 1.05rem;
+  font-variant-numeric: tabular-nums;
+}
+
+@media (max-width: 1120px) {
+  .bpo-company-meta-grid,
+  .bpo-kpi-grid,
+  .bpo-dept-breakdown-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 680px) {
+  .bpo-company-meta-grid,
+  .bpo-kpi-grid,
+  .bpo-dept-breakdown-grid,
+  .bpo-breakdown-two-col {
+    grid-template-columns: 1fr;
+  }
+}

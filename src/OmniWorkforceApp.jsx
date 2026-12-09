@@ -1,0 +1,400 @@
+import { useState } from "react";
+import { AnimatePresence, MotionConfig, motion } from "motion/react";
+import LoginView from "./components/auth/LoginView";
+import PasswordRecoveryView from "./components/auth/PasswordRecoveryView";
+import TopNavbar from "./components/layout/TopNavbar";
+import Sidebar from "./components/layout/Sidebar";
+import ReferralDashboard from "./components/dashboard/ReferralDashboard";
+import ApplicantsView from "./components/dashboard/ApplicantsView";
+import HRDashboard from "./components/dashboard/HRDashboard";
+import RecruitmentDashboard from "./components/dashboard/RecruitmentDashboard";
+import EmployeeDashboard from "./components/dashboard/EmployeeDashboard";
+import AdminDashboard from "./components/dashboard/AdminDashboard";
+import AtsPipeline from "./components/ats/AtsPipeline";
+import OwnPayslips from "./components/payroll/OwnPayslips";
+import MainBoard from "./components/mainboard/MainBoard";
+import AnalyticsDashboard from "./components/analytics/AnalyticsDashboard";
+import GmailPanel from "./components/mail/GmailPanel";
+import ComposeModal from "./components/mail/ComposeModal";
+import AiAgentWorkspace from "./components/agent/AiAgentWorkspace";
+import WorkforceSideDock from "./components/agent/WorkforceSideDock";
+import { AiAgentSessionProvider } from "./components/agent/AiAgentSessionContext";
+import HumanAgentWorkspace from "./components/agent/HumanAgentWorkspace";
+import Toast from "./components/shared/Toast";
+import { EASE_OUT, pageVariants } from "./components/shared/MotionPrimitives";
+import useAuth from "./hooks/useAuth";
+import useNotifications from "./hooks/useNotifications";
+import useToasts from "./hooks/useToasts";
+import useEmails from "./hooks/useEmails";
+import useMainBoard from "./hooks/useMainBoard";
+import useSocket from "./hooks/useSocket";
+import { ROLES, ALL_ROLES } from "./constants/roles";
+import {
+	AdminAtsSync,
+	AdminHrDashboard,
+	AdminPayrollDashboard,
+	AdminTeamMessenger,
+	AdminUsersPage,
+} from "./components/admin/AdminPortal";
+
+export default function OmniWorkforceApp() {
+	const { toasts, showToast } = useToasts();
+	const [activeNav, setActiveNav] = useState("main-dash");
+	const [activeSubTab, setActiveSubTab] = useState("dashboard-view");
+	const [composeOpen, setComposeOpen] = useState(false);
+	const [composeRecipientRole, setComposeRecipientRole] = useState("");
+	const [composeSubject, setComposeSubject] = useState("");
+	const [composeBody, setComposeBody] = useState("");
+	const [composeAttachments, setComposeAttachments] = useState([]);
+	const [composeSending, setComposeSending] = useState(false);
+	const [pendingHumanTicketId, setPendingHumanTicketId] = useState("");
+	const [aiDockOpen, setAiDockOpen] = useState(() =>
+		typeof window !== "undefined" ? window.innerWidth >= 1240 : true
+	);
+	const [passwordResetToken, setPasswordResetToken] = useState(
+		() => new URLSearchParams(window.location.search).get("resetToken") || ""
+	);
+	const auth = useAuth(showToast, () => setActiveNav("main-dash"));
+	const { socket } = useSocket(auth.token);
+	const notificationsState = useNotifications(auth.token, auth.authHeader, socket, showToast);
+	const emails = useEmails(auth.token, auth.authHeader, socket, auth.role, showToast);
+	const board = useMainBoard(auth.token, auth.authHeader, socket, showToast);
+	const switchNavTab = (tab) => {
+		setActiveNav(tab);
+		if (tab === "messages") emails.setEmailFolder("inbox");
+	};
+	const handleSendEmail = async () => {
+		if (composeSending) return;
+		setComposeSending(true);
+		try {
+			const sent = await emails.sendEmail({
+				recipientRole: composeRecipientRole,
+				subject: composeSubject.trim(),
+				body: composeBody.trim(),
+				attachments: composeAttachments,
+			});
+			if (!sent) return;
+			setComposeOpen(false);
+			setComposeRecipientRole("");
+			setComposeSubject("");
+			setComposeBody("");
+			setComposeAttachments([]);
+		} finally {
+			setComposeSending(false);
+		}
+	};
+	const copyLink = (url) => navigator.clipboard?.writeText(url).then(
+		() => showToast("Referral link copied to clipboard!"),
+		() => showToast("Referral link copied to clipboard!")
+	);
+	const logout = () => {
+		auth.logout();
+		setActiveNav("main-dash");
+		setActiveSubTab("dashboard-view");
+	};
+	const closePasswordRecovery = () => {
+		window.history.replaceState({}, document.title, window.location.pathname);
+		setPasswordResetToken("");
+	};
+	const subTabsVisible = activeNav === "main-dash"
+		&& auth.role !== ROLES.ADMIN
+		&& auth.role !== ROLES.RECRUITERS_HR
+		&& auth.role !== ROLES.RECRUITMENT
+		&& auth.role !== ROLES.PAYROLL
+		&& auth.role !== ROLES.EMPLOYEE;
+	const activeViewKey = `${auth.role || "guest"}-${activeNav}-${activeNav === "main-dash" ? activeSubTab : "view"}`;
+
+	const navTitleMap = {
+		"main-dash": "Dashboard",
+		"admin-users": "Users & Profiles",
+		"hr-users": "Users & Profiles",
+		"admin-hr": "HR & Recruiters",
+		"hr-candidates": "HR & Recruiters",
+		"admin-payroll": "Payroll Officers",
+		"admin-ats": "ATS & Payroll Sync",
+		"ats-pipeline": "ATS & Payroll Sync",
+		"hr-payslips": "Own Payslip",
+		"recruitment-payslips": "Own Payslip",
+		"employee-payslips": "Own Payslip",
+		"main-board": "Main Board",
+		"messages": "Department Mail",
+		"admin-messenger": "Team Messenger",
+		"hr-messenger": "Team Messenger",
+		"recruitment-messenger": "Team Messenger",
+		"payroll-messenger": "Team Messenger",
+		"employee-messenger": "Team Messenger",
+		"analytics": "Data & AI Analytics",
+		"ai-agent": "AI Assistant",
+		"human-agent": "Live Human Support",
+	};
+	const activeNavTitle = navTitleMap[activeNav] || "Workspace";
+
+	return (
+		<MotionConfig reducedMotion="user">
+			<div
+				style={{ minHeight: "100vh" }}
+				onClick={() => notificationsState.notifDropdownOpen && notificationsState.setNotifDropdownOpen(false)}
+			>
+				<div className="owf">
+					<AnimatePresence mode="wait">
+						{!auth.loggedIn ? (
+							<motion.div
+								key={passwordResetToken ? "recovery" : "login"}
+								initial={{ opacity: 0 }}
+								animate={{ opacity: 1 }}
+								exit={{ opacity: 0 }}
+								transition={{ duration: 0.2, ease: EASE_OUT }}
+							>
+								{passwordResetToken ? (
+									<PasswordRecoveryView token={passwordResetToken} onBack={closePasswordRecovery} />
+								) : (
+									<LoginView {...auth} />
+								)}
+							</motion.div>
+						) : (
+							<AiAgentSessionProvider
+								email={auth.loggedInEmail}
+								role={auth.role}
+								authHeader={auth.authHeader}
+								showToast={showToast}
+								onNavigate={switchNavTab}
+							>
+								<motion.div
+									key="workspace"
+									id="appView"
+									initial={{ opacity: 0 }}
+									animate={{ opacity: 1 }}
+									exit={{ opacity: 0 }}
+									transition={{ duration: 0.22, ease: EASE_OUT }}
+								>
+								<TopNavbar
+									role={auth.role}
+									activeNavTitle={activeNavTitle}
+									{...notificationsState}
+									toggleNotifDropdown={(event) => {
+										event.stopPropagation();
+										notificationsState.setNotifDropdownOpen((open) => !open);
+									}}
+									logout={logout}
+									aiDockOpen={aiDockOpen}
+									onToggleAiDock={() => setAiDockOpen((open) => !open)}
+									hideAiToggle={activeNav === "ai-agent"}
+									onReturnHome={() => {
+										notificationsState.setNotifDropdownOpen(false);
+										switchNavTab("main-dash");
+									}}
+								/>
+								<div className="app-body">
+									<Sidebar
+										role={auth.role}
+										activeNav={activeNav}
+										switchNavTab={switchNavTab}
+									/>
+									<main className="main-content">
+										<AnimatePresence mode="wait">
+											<motion.div
+												key={activeViewKey}
+												variants={pageVariants}
+												initial="initial"
+												animate="animate"
+												exit="exit"
+											>
+												{activeNav === "main-dash" && (
+													<>
+														{subTabsVisible && (
+															<div className="sub-tabs">
+																<button className={`sub-tab-btn ${activeSubTab === "dashboard-view" ? "active" : ""}`} onClick={() => setActiveSubTab("dashboard-view")}>Dashboard</button>
+																<button className={`sub-tab-btn ${activeSubTab === "applicants-view" ? "active" : ""}`} onClick={() => setActiveSubTab("applicants-view")}>My Applicants</button>
+															</div>
+														)}
+														{auth.role === ROLES.ADMIN && <AdminDashboard authHeader={auth.authHeader} showToast={showToast} role={auth.role} />}
+														{auth.role === ROLES.RECRUITERS_HR && <RecruitmentDashboard authHeader={auth.authHeader} showToast={showToast} role={auth.role} />}
+														{auth.role === ROLES.RECRUITMENT && <RecruitmentDashboard authHeader={auth.authHeader} showToast={showToast} role={auth.role} />}
+														{auth.role === ROLES.PAYROLL && <AdminPayrollDashboard authHeader={auth.authHeader} showToast={showToast} />}
+														{auth.role === ROLES.EMPLOYEE && <EmployeeDashboard email={auth.loggedInEmail} navigate={switchNavTab} />}
+														{auth.role !== ROLES.ADMIN && auth.role !== ROLES.RECRUITERS_HR && auth.role !== ROLES.RECRUITMENT && auth.role !== ROLES.PAYROLL && auth.role !== ROLES.EMPLOYEE && activeSubTab === "dashboard-view" && <ReferralDashboard copyLink={copyLink} />}
+														{auth.role !== ROLES.ADMIN && auth.role !== ROLES.RECRUITERS_HR && auth.role !== ROLES.RECRUITMENT && auth.role !== ROLES.PAYROLL && auth.role !== ROLES.EMPLOYEE && activeSubTab === "applicants-view" && <ApplicantsView showToast={showToast} />}
+													</>
+												)}
+												{activeNav === "admin-users" && auth.role === ROLES.ADMIN && (
+													<AdminUsersPage
+														authHeader={auth.authHeader}
+														showToast={showToast}
+														currentRole={auth.role}
+														currentEmail={auth.loggedInEmail}
+													/>
+												)}
+												{activeNav === "hr-users" && auth.role === ROLES.RECRUITERS_HR && (
+													<AdminUsersPage
+														authHeader={auth.authHeader}
+														showToast={showToast}
+														currentRole={auth.role}
+														currentEmail={auth.loggedInEmail}
+														heading="Users & Profiles Directory"
+														description="Browse staff accounts across the organization."
+													/>
+												)}
+												{activeNav === "hr-candidates" && auth.role === ROLES.RECRUITERS_HR && <HRDashboard authHeader={auth.authHeader} showToast={showToast} role={auth.role} />}
+												{activeNav === "hr-payslips" && auth.role === ROLES.RECRUITERS_HR && <OwnPayslips authHeader={auth.authHeader} showToast={showToast} />}
+												{activeNav === "hr-messenger" && auth.role === ROLES.RECRUITERS_HR && (
+													<AdminTeamMessenger
+														authHeader={auth.authHeader}
+														loggedInEmail={auth.loggedInEmail}
+														socket={socket}
+													/>
+												)}
+												{activeNav === "recruitment-payslips" && auth.role === ROLES.RECRUITMENT && <OwnPayslips authHeader={auth.authHeader} showToast={showToast} />}
+												{activeNav === "recruitment-messenger" && auth.role === ROLES.RECRUITMENT && (
+													<AdminTeamMessenger
+														authHeader={auth.authHeader}
+														loggedInEmail={auth.loggedInEmail}
+														socket={socket}
+														colleaguesPath="/conversations/colleagues"
+													/>
+												)}
+												{activeNav === "employee-payslips" && auth.role === ROLES.EMPLOYEE && <OwnPayslips authHeader={auth.authHeader} showToast={showToast} />}
+												{activeNav === "employee-messenger" && auth.role === ROLES.EMPLOYEE && (
+													<AdminTeamMessenger
+														authHeader={auth.authHeader}
+														loggedInEmail={auth.loggedInEmail}
+														socket={socket}
+														colleaguesPath="/conversations/colleagues"
+													/>
+												)}
+												{activeNav === "admin-payroll" && auth.role === ROLES.ADMIN && <AdminPayrollDashboard authHeader={auth.authHeader} showToast={showToast} />}
+												{activeNav === "admin-hr" && auth.role === ROLES.ADMIN && <AdminHrDashboard authHeader={auth.authHeader} showToast={showToast} />}
+												{activeNav === "admin-ats" && auth.role === ROLES.ADMIN && <AdminAtsSync authHeader={auth.authHeader} showToast={showToast} />}
+												{activeNav === "admin-messenger" && auth.role === ROLES.ADMIN && (
+													<AdminTeamMessenger
+														authHeader={auth.authHeader}
+														loggedInEmail={auth.loggedInEmail}
+														socket={socket}
+													/>
+												)}
+												{activeNav === "payroll-messenger" && auth.role === ROLES.PAYROLL && (
+													<AdminTeamMessenger
+														authHeader={auth.authHeader}
+														loggedInEmail={auth.loggedInEmail}
+														socket={socket}
+														colleaguesPath="/conversations/colleagues"
+													/>
+												)}
+												{activeNav === "main-board" && (
+													<MainBoard
+														{...board}
+														role={auth.role}
+														authHeader={auth.authHeader}
+														showToast={showToast}
+														onOpenAnalytics={() => switchNavTab("analytics")}
+													/>
+												)}
+												{activeNav === "analytics" && (
+													<AnalyticsDashboard
+														authHeader={auth.authHeader}
+														role={auth.role}
+														showToast={showToast}
+													/>
+												)}
+												{activeNav === "messages" && (
+													<GmailPanel
+														role={auth.role}
+														emailFolder={emails.emailFolder}
+														setEmailFolder={emails.setEmailFolder}
+														emails={emails.emails}
+														inboxUnreadCount={emails.inboxUnreadCount}
+														starredCount={emails.starredCount}
+														emailHandleDisplay={emails.emailHandleDisplay}
+														openEmail={emails.openEmail}
+														toggleStar={emails.toggleStar}
+														downloadAttachment={emails.downloadAttachment}
+														fetchAttachmentBlobUrl={emails.fetchAttachmentBlobUrl}
+														openComposeModal={() => {
+															setComposeAttachments([]);
+															setComposeOpen(true);
+														}}
+														onReplyEmail={(email) => {
+															setComposeRecipientRole(email.replyRole || "");
+															setComposeSubject(
+																email.subject?.toLowerCase().startsWith("re:")
+																	? email.subject
+																	: `Re: ${email.subject || ""}`
+															);
+															setComposeBody("");
+															setComposeAttachments([]);
+															setComposeOpen(true);
+														}}
+													/>
+												)}
+												{activeNav === "ats-pipeline" && <AtsPipeline authHeader={auth.authHeader} showToast={showToast} />}
+												{activeNav === "ai-agent" && (
+													<AiAgentWorkspace
+														role={auth.role}
+														email={auth.loggedInEmail}
+														authHeader={auth.authHeader}
+														showToast={showToast}
+														onNavigate={switchNavTab}
+														onEscalateToHuman={(ticketId) => {
+															setPendingHumanTicketId(String(ticketId || ""));
+															setActiveNav("human-agent");
+														}}
+													/>
+												)}
+												{activeNav === "human-agent" && (
+													<HumanAgentWorkspace
+														role={auth.role}
+														email={auth.loggedInEmail}
+														authHeader={auth.authHeader}
+														socket={socket}
+														showToast={showToast}
+														initialTicketId={pendingHumanTicketId}
+														onClearInitialTicket={() => setPendingHumanTicketId("")}
+													/>
+												)}
+											</motion.div>
+										</AnimatePresence>
+									</main>
+									<WorkforceSideDock
+										open={aiDockOpen}
+										onToggle={() => setAiDockOpen((open) => !open)}
+										role={auth.role}
+										email={auth.loggedInEmail}
+										activeNav={activeNav}
+										authHeader={auth.authHeader}
+										socket={socket}
+										showToast={showToast}
+										onNavigate={switchNavTab}
+										onEscalateToHuman={(ticketId) => {
+											setPendingHumanTicketId(String(ticketId || ""));
+											setActiveNav("human-agent");
+										}}
+									/>
+								</div>
+							</motion.div>
+							</AiAgentSessionProvider>
+						)}
+					</AnimatePresence>
+					<ComposeModal
+						open={composeOpen}
+						roles={ALL_ROLES}
+						recipientRole={composeRecipientRole}
+						setRecipientRole={setComposeRecipientRole}
+						subject={composeSubject}
+						setSubject={setComposeSubject}
+						body={composeBody}
+						setBody={setComposeBody}
+						attachments={composeAttachments}
+						setAttachments={setComposeAttachments}
+						sending={composeSending}
+						showToast={showToast}
+						onClose={() => {
+							setComposeOpen(false);
+							setComposeAttachments([]);
+						}}
+						onSend={handleSendEmail}
+					/>
+					<Toast toasts={toasts} />
+				</div>
+			</div>
+		</MotionConfig>
+	);
+}

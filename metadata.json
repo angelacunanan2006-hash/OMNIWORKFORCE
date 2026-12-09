@@ -1,0 +1,6 @@
+{
+  "name": "OmniWorkforce",
+  "description": "OmniWorkforce referral, ATS recruitment, messaging, main board, and payroll management platform.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
