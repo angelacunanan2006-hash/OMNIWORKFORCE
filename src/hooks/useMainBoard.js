@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { ROLES } from "../constants/roles";
+import { prepareAnnouncementImage } from "../utils/imageUpload";
+import { fileToBase64 } from "../utils/attachmentRules";
 
 const API_BASE = "/api";
 
@@ -47,6 +49,7 @@ function mapPost(post) {
     createdAt: post.created_at,
     body: post.body,
     image: post.image,
+    attachments: Array.isArray(post.attachments) ? post.attachments : [],
     reactions,
   };
 }
@@ -55,6 +58,8 @@ export default function useMainBoard(token, authHeader, socket, showToast) {
   const [posts, setPosts] = useState([]);
   const [postContent, setPostContent] = useState("");
   const [postImageName, setPostImageName] = useState("");
+  const [postFiles, setPostFiles] = useState([]);
+  const [publishing, setPublishing] = useState(false);
   const fileInputRef = useRef(null);
 
   // Initial load — real data, replacing the old hardcoded seed array
@@ -109,54 +114,46 @@ export default function useMainBoard(token, authHeader, socket, showToast) {
 
   const handleMainBoardPost = async () => {
     const content = postContent.trim();
-    if (!content) return;
-    const file = fileInputRef.current?.files?.[0];
+    if (!content || publishing) return;
+    const imageFile = fileInputRef.current?.files?.[0];
+    setPublishing(true);
+    try {
+      // Pictures are shrunk first, and files are turned into text the server can receive.
+      const image = imageFile ? await prepareAnnouncementImage(imageFile) : null;
+      const attachments = await Promise.all(
+        postFiles.map(async (file) => ({ name: file.name, data: await fileToBase64(file) }))
+      );
 
-    const send = async (image) => {
-      try {
-        const res = await fetch(`${API_BASE}/posts`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json", ...authHeader },
-          body: JSON.stringify({ body: content, image }),
-        });
-        if (res.ok) {
-          const created = await res.json().catch(() => null);
-          if (created?.id) {
-            setPosts((items) =>
-              items.some((existing) => existing.id === String(created.id))
-                ? items
-                : [mapPost(created), ...items]
-            );
-          }
-          setPostContent("");
-          setPostImageName("");
-          if (fileInputRef.current) fileInputRef.current.value = "";
-          showToast("Announcement published successfully to Main Board!");
-        } else {
-          const { error } = await res.json().catch(() => ({}));
-          showToast(error || "Could not publish the announcement.");
-        }
-      } catch {
-        showToast("Could not publish the announcement.");
-      }
-    };
-
-    if (file) {
-      const allowedTypes = ["image/png", "image/jpeg", "image/webp", "image/gif"];
-      if (!allowedTypes.includes(file.type)) {
-        showToast("Please attach a PNG, JPG, WEBP, or GIF image.");
+      const res = await fetch(`${API_BASE}/posts`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", ...authHeader },
+        body: JSON.stringify({ body: content, image, attachments }),
+      });
+      if (!res.ok) {
+        const { error } = await res.json().catch(() => ({}));
+        showToast(
+          error ||
+            (res.status === 413
+              ? "That upload is too large. A picture and files can total 3 MB."
+              : "Could not publish the announcement.")
+        );
         return;
       }
-      if (file.size > 4 * 1024 * 1024) {
-        showToast("Image must be 4 MB or smaller.");
-        return;
+      const created = await res.json().catch(() => null);
+      if (created?.id) {
+        setPosts((items) =>
+          items.some((existing) => existing.id === String(created.id)) ? items : [mapPost(created), ...items]
+        );
       }
-      const reader = new FileReader();
-      reader.onload = (event) => send(event.target?.result || null);
-      reader.onerror = () => showToast("Could not read the attached image file.");
-      reader.readAsDataURL(file);
-    } else {
-      await send(null);
+      setPostContent("");
+      setPostImageName("");
+      setPostFiles([]);
+      if (fileInputRef.current) fileInputRef.current.value = "";
+      showToast("Announcement published successfully to Main Board!");
+    } catch (error) {
+      showToast(error?.message || "Could not publish the announcement.");
+    } finally {
+      setPublishing(false);
     }
   };
 
@@ -223,6 +220,9 @@ export default function useMainBoard(token, authHeader, socket, showToast) {
     fileInputRef,
     postImageName,
     setPostImageName,
+    postFiles,
+    setPostFiles,
+    publishing,
     handleMainBoardPost,
     toggleReaction,
     deletePost,

@@ -53,18 +53,38 @@ running by hand in the Supabase SQL editor on an older database.
 
 | | Admin Office | Recruiters & HR | Recruitment | Payroll Officers | Agent/Employee |
 | --- | :-: | :-: | :-: | :-: | :-: |
-| Post announcements | ✅ | ✅ | ❌ | ✅ | ❌ |
+| Read the Main Board and download announcement files | ✅ | ✅ | ✅ | ✅ | ✅ |
+| Post announcements (text, one picture, up to 3 files) | ✅ | ✅ | ❌ | ✅ | ❌ |
+| Own work queue (My Tasks: start / finish) | own | own | own | own | own |
+| Assign tasks to agents (Team Tasks) | ✅ | ✅ | ❌ | ❌ | ❌ |
 | Users & profiles | ✅ | ✅ | ❌ | ❌ | ❌ |
 | Applicants (view / advance) | ✅ | ✅ | view only | ❌ | ❌ |
 | Applicants (delete) | ✅ | ❌ | ❌ | ❌ | ❌ |
 | Job postings (view / manage) | ✅ / ✅ | ✅ / ❌ | ✅ / ❌ | ❌ | ❌ |
 | Payroll, payroll runs, payslips | ✅ | ❌ | ❌ | ✅ | ❌ |
 | Own paid payslips | ❌ | own | own | ❌ | own |
-| Messages, department email, notifications | ✅ | ✅ | ✅ | ✅ | ✅ |
+| Messages, department email (up to 5 attachments), notifications | ✅ | ✅ | ✅ | ✅ | ✅ |
 | Security audit log | ✅ | ❌ | ❌ | ❌ | ❌ |
 
 Roles are checked on the server for every request; identity always comes from the verified token,
 never from the request body.
+
+## Pictures and files
+
+Announcements on the Main Board can carry one picture and up to 3 files. Department email can carry up
+to 5 attachments. The rules are the same for both (`backend/services/fileAttachment.js`, mirrored in
+the browser by `src/utils/attachmentRules.js`):
+
+- Ordinary files are accepted: PDF, Word / Excel / PowerPoint, OpenDocument, RTF, ZIP / 7z / RAR / GZ,
+  PNG / JPG / GIF / WebP, CSV / TXT / MD / JSON / LOG.
+- Programs, scripts, web pages, SVG and macro-enabled Office files (`.exe`, `.bat`, `.js`, `.html`,
+  `.svg`, `.docm`, `.xlsm` and similar) are refused, judged by the **last** extension, so
+  `invoice.pdf.exe` is refused too. Known types must also match their real file signature.
+- **Up to 3 MB in total per announcement or email.** Vercel functions reject request bodies of about
+  4.5 MB and base64 adds a third, so this is a hosting limit, not a taste. Pictures are shrunk in the
+  browser before sending. Bigger files would need object storage (Supabase Storage or Vercel Blob).
+- Downloads are always forced as attachments with `nosniff` and a sandboxing CSP, never shown inline.
+- Files are **not scanned for viruses.** Anyone who opens a file should still treat it with care.
 
 ## Security in short
 
@@ -88,7 +108,8 @@ Details, owner checklist and an honest list of limits: [`docs/security.md`](docs
 ```
 api/index.js        Vercel serverless entry (Express app)
 server.ts           Local / AI Studio server (adds Socket.IO live updates)
-backend/            routes → controllers → models, plus services/ (MFA, audit, rate limits, analytics)
+backend/            routes → controllers → models, plus services/ (MFA, audit, rate limits, analytics,
+                    file attachment rules, BPO task rules)
 backend/config/     schema, migrations, database connection, first-run seed policy
 src/                React app (components, hooks, utils)
 scripts/            check-database.mjs
@@ -98,6 +119,8 @@ docs/security.md    Security notes and owner checklist
 
 ## Tests
 
-`npm test` runs the unit tests and an end-to-end test of the real Express app over HTTP (sign-in,
-two-step login, lockout, session ending, audit trail, rate limits). Set `TEST_DATABASE_URL` to run
+`npm test` runs the unit tests and end-to-end tests of the real Express app over HTTP (sign-in,
+two-step login, lockout, session ending, audit trail, rate limits, the BPO task queue, announcement
+and email attachments). One test checks that **every API route** rejects a request with no sign-in,
+and another checks the role table above against the real server for every role. Set `TEST_DATABASE_URL` to run
 the same tests against a real PostgreSQL. GitHub Actions runs everything on each push.

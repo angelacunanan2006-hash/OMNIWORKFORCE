@@ -5,7 +5,7 @@
 	--border: #e2e8f0;
 	--border-strong: #cbd5e1;
 	--text-main: #0f172a;
-	--text-muted: #64748b;
+	--text-muted: #5b6b82; /* 4.9:1 on the lightest panel colours (WCAG AA needs 4.5:1) */
 	--primary: #2563eb;
 	--primary-hover: #1d4ed8;
 	--primary-light: #eff6ff;

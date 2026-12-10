@@ -1,6 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import Icon from "../shared/Icon";
+import AuthImage from "./AuthImage";
+import { ATTACH_HINT, checkPickedFile, downloadWithAuth, fileBadge } from "../../utils/attachmentRules";
+import { formatFileSize } from "../../utils/mapEmail";
 import HumanAvatar from "../shared/HumanAvatar";
 import { ROLES } from "../../constants/roles";
 import { AnimatedBarFill, EASE_OUT, SPRING_SNAPPY } from "../shared/MotionPrimitives";
@@ -260,6 +263,9 @@ export default function MainBoard({
   fileInputRef,
   postImageName,
   setPostImageName,
+  postFiles = [],
+  setPostFiles,
+  publishing = false,
   handleMainBoardPost,
   toggleReaction,
   deletePost,
@@ -277,6 +283,8 @@ export default function MainBoard({
   const [accountFilter, setAccountFilter] = useState("all");
   const [deletingId, setDeletingId] = useState("");
   const [failedImages, setFailedImages] = useState(() => new Set());
+  const filesInputRef = useRef(null);
+  const [downloadingKey, setDownloadingKey] = useState("");
 
   const canPublish = !role || CAN_PUBLISH_ROLES.has(role);
   const isAdmin = role === ROLES.ADMIN;
@@ -303,6 +311,37 @@ export default function MainBoard({
     } else {
       setPostImageName("");
       setPreviewUrl("");
+    }
+  };
+
+  const handleFilesChange = (event) => {
+    const picked = Array.from(event.target.files || []);
+    event.target.value = "";
+    let kept = [...postFiles];
+    for (const file of picked) {
+      const problem = checkPickedFile(file, {
+        count: kept.length,
+        total: kept.reduce((sum, item) => sum + item.size, 0),
+        maxFiles: 3,
+      });
+      if (problem) {
+        showToast?.(problem);
+        continue;
+      }
+      kept = [...kept, file];
+    }
+    setPostFiles?.(kept);
+  };
+
+  const downloadFile = async (post, file) => {
+    const key = `${post.id}-${file.id}`;
+    setDownloadingKey(key);
+    try {
+      await downloadWithAuth(file.url, authHeader, file.name);
+    } catch (error) {
+      showToast?.(error?.message || "Could not download the file.");
+    } finally {
+      setDownloadingKey("");
     }
   };
 
@@ -538,9 +577,39 @@ export default function MainBoard({
                 type="file"
                 className="board-hidden-file"
                 accept="image/png,image/jpeg,image/webp,image/gif"
+                aria-label="Attach a picture to this announcement"
                 ref={fileInputRef}
                 onChange={handleFileChange}
               />
+
+              <input
+                type="file"
+                multiple
+                className="board-hidden-file"
+                aria-label="Attach files to this announcement"
+                ref={filesInputRef}
+                onChange={handleFilesChange}
+              />
+
+              {postFiles.length > 0 && (
+                <ul className="board-file-chips" aria-label="Attached files">
+                  {postFiles.map((file, index) => (
+                    <li className="board-file-chip" key={`${file.name}-${file.size}-${index}`}>
+                      <span className="board-file-badge">{fileBadge(file.name)}</span>
+                      <span className="board-file-name" title={file.name}>{file.name}</span>
+                      <span className="board-file-size">{formatFileSize(file.size)}</span>
+                      <button
+                        type="button"
+                        className="board-file-remove"
+                        aria-label={`Remove ${file.name}`}
+                        onClick={() => setPostFiles?.((current) => current.filter((_, i) => i !== index))}
+                      >
+                        ×
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
 
               <div className="board-composer-footer">
                 <div className="board-composer-left-actions">
@@ -555,6 +624,19 @@ export default function MainBoard({
                       <polyline points="21 15 16 10 5 21" />
                     </Icon>
                     <span>{postImageName ? "Change Image" : "Attach Image"}</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    className="board-attach-btn"
+                    onClick={() => filesInputRef.current?.click()}
+                    disabled={postFiles.length >= 3}
+                    title={`${ATTACH_HINT} Up to 3 files.`}
+                  >
+                    <Icon style={{ width: 15, height: 15 }}>
+                      <path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48" />
+                    </Icon>
+                    <span>{postFiles.length > 0 ? `Files (${postFiles.length}/3)` : "Attach File"}</span>
                   </button>
 
                   {authHeader && (
@@ -577,14 +659,14 @@ export default function MainBoard({
                 <button
                   type="button"
                   className="btn-primary board-publish-btn"
-                  disabled={!postContent.trim()}
+                  disabled={!postContent.trim() || publishing}
                   onClick={handleMainBoardPost}
                 >
                   <Icon style={{ width: 15, height: 15 }}>
                     <line x1="22" y1="2" x2="11" y2="13" />
                     <polygon points="22 2 15 22 11 13 2 9 22 2" />
                   </Icon>
-                  <span>Publish Announcement</span>
+                  <span>{publishing ? "Publishing…" : "Publish Announcement"}</span>
                 </button>
               </div>
             </div>
@@ -766,12 +848,11 @@ export default function MainBoard({
                               Attachment image unavailable
                             </div>
                           ) : (
-                            <img
+                            <AuthImage
                               src={post.image}
+                              authHeader={authHeader}
                               alt="Announcement attachment"
-                              referrerPolicy="no-referrer"
-                              loading="lazy"
-                              onError={() =>
+                              onFailed={() =>
                                 setFailedImages((prev) => {
                                   const next = new Set(prev);
                                   next.add(post.id);
@@ -781,6 +862,29 @@ export default function MainBoard({
                             />
                           )}
                         </div>
+                      )}
+
+                      {post.attachments?.length > 0 && (
+                        <ul className="post-files" aria-label="Attached files">
+                          {post.attachments.map((file) => (
+                            <li key={file.id}>
+                              <button
+                                type="button"
+                                className="post-file-btn"
+                                disabled={downloadingKey === `${post.id}-${file.id}`}
+                                onClick={() => downloadFile(post, file)}
+                                title={`Download ${file.name}`}
+                              >
+                                <span className="board-file-badge">{fileBadge(file.name)}</span>
+                                <span className="board-file-name">{file.name}</span>
+                                <span className="board-file-size">{formatFileSize(file.size)}</span>
+                                <span className="post-file-action">
+                                  {downloadingKey === `${post.id}-${file.id}` ? "Downloading…" : "Download"}
+                                </span>
+                              </button>
+                            </li>
+                          ))}
+                        </ul>
                       )}
 
                       <footer className="post-reactions" aria-label="Post reactions">

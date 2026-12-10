@@ -3,34 +3,9 @@ import { AnimatePresence, motion } from "motion/react";
 import Icon from "../shared/Icon";
 import { EASE_OUT } from "../shared/MotionPrimitives";
 import { formatFileSize } from "../../utils/mapEmail";
+import { ATTACH_HINT, checkPickedFile, fileBadge } from "../../utils/attachmentRules";
 
 const MAX_ATTACHMENTS = 5;
-const MAX_FILE_BYTES = 2.5 * 1024 * 1024;
-const MAX_TOTAL_BYTES = 4 * 1024 * 1024;
-
-const ACCEPTED_EXTENSIONS = ".pdf,.txt,.csv,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.png,.jpg,.jpeg,.webp,.gif";
-
-const ALLOWED_EXTENSIONS = new Set([
-  "pdf",
-  "txt",
-  "csv",
-  "doc",
-  "docx",
-  "xls",
-  "xlsx",
-  "ppt",
-  "pptx",
-  "png",
-  "jpg",
-  "jpeg",
-  "webp",
-  "gif",
-]);
-
-function getExtension(filename = "") {
-  const parts = String(filename).split(".");
-  return parts.length > 1 ? parts.pop().toLowerCase() : "";
-}
 
 function readFileAsDataUrl(file) {
   return new Promise((resolve, reject) => {
@@ -76,25 +51,14 @@ export default function ComposeModal({
         break;
       }
 
-      const ext = getExtension(file.name);
-      if (!ALLOWED_EXTENSIONS.has(ext)) {
-        showToast?.(`"${file.name}" is not a supported file type.`);
+      const problem = checkPickedFile(file, {
+        count: attachments.length + nextItems.length,
+        total: runningTotal,
+        maxFiles: MAX_ATTACHMENTS,
+      });
+      if (problem) {
+        showToast?.(problem);
         continue;
-      }
-
-      if (file.size === 0) {
-        showToast?.(`"${file.name}" is empty.`);
-        continue;
-      }
-
-      if (file.size > MAX_FILE_BYTES) {
-        showToast?.(`"${file.name}" exceeds the 2.5 MB file limit.`);
-        continue;
-      }
-
-      if (runningTotal + file.size > MAX_TOTAL_BYTES) {
-        showToast?.("Total attachments cannot exceed 4 MB per email.");
-        break;
       }
 
       try {
@@ -217,7 +181,7 @@ export default function ComposeModal({
             {attachments.length > 0 && (
               <div className="compose-attachments" aria-label="Attached files">
                 {attachments.map((file) => {
-                  const ext = getExtension(file.name).toUpperCase() || "FILE";
+                  const ext = fileBadge(file.name);
                   return (
                     <div key={file.localId} className="compose-attachment-chip">
                       <span className="compose-att-badge">{ext}</span>
@@ -247,7 +211,6 @@ export default function ComposeModal({
             ref={fileInputRef}
             type="file"
             multiple
-            accept={ACCEPTED_EXTENSIONS}
             onChange={handleFileChange}
             style={{ display: "none" }}
           />
@@ -258,7 +221,7 @@ export default function ComposeModal({
               className="compose-attach-btn"
               onClick={() => fileInputRef.current?.click()}
               disabled={sending || attachments.length >= MAX_ATTACHMENTS}
-              title="Attach PDF, Office docs, CSV, TXT, or images (up to 5 files, 4 MB total)"
+              title={`${ATTACH_HINT} Up to ${MAX_ATTACHMENTS} files.`}
             >
               <Icon style={{ width: 15, height: 15 }}>
                 <path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48" />
@@ -269,6 +232,7 @@ export default function ComposeModal({
                   : "Attach files"}
               </span>
             </button>
+            <span className="compose-attach-hint">PDF, ZIP, Office files and more · 3 MB total</span>
 
             <div className="compose-footer-actions">
               <button type="button" className="compose-cancel-btn" onClick={onClose} disabled={sending}>

@@ -66,7 +66,9 @@
 .login-form-center {
   width: 100%;
   max-width: 372px;
-  margin: 0 auto;
+  /* Auto margins on both axes keep the form centred even when the footer is hidden
+     (two-step and set-up screens), instead of dropping it to the bottom. */
+  margin: auto;
   padding: 8px 0;
 }
 
@@ -487,7 +489,7 @@
   display: flex;
   align-items: center;
   gap: 12px;
-  color: #94a3b8;
+  color: var(--text-muted);
   font-size: 0.74rem;
   margin-top: 2px;
 }

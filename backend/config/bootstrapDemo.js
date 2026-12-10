@@ -5,6 +5,7 @@ import bcrypt from "bcryptjs";
 import db, { ensureDatabaseReady } from "./db.js";
 import { initDb } from "./initDb.js";
 import { ROLES } from "../constants/roles.js";
+import { seedDemoAgentTasks } from "../services/agentTaskSeed.js";
 import { allowDemoPasswords, isHostedDeployment, pickSeedPassword, usableEnvPassword } from "./seed-policy.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -25,6 +26,15 @@ function loadDemoAccounts() {
 }
 
 const UNCLAIMED_PASSWORD_SENTINEL = "!UNCLAIMED!";
+
+// The BPO work-queue samples go only to the seeded demo Agent/Employee account, and can be
+// switched off with SEED_DEMO_TASKS=false.
+function demoEmployeeEmails() {
+  if (String(process.env.SEED_DEMO_TASKS || "").toLowerCase() === "false") return [];
+  return loadDemoAccounts()
+    .filter((account) => account.role === ROLES.EMPLOYEE)
+    .map((account) => account.email);
+}
 
 function readEnvInitialPassword(envValue) {
   // Locally, the embedded demo database ignores env passwords (AI Studio injects
@@ -57,6 +67,13 @@ export async function bootstrapDatabase() {
           [bcrypt.hashSync(chosen, 12), row.id]
         );
       }
+    }
+    // Databases that were seeded before the work queue existed still get their sample tasks.
+    try {
+      const added = await seedDemoAgentTasks(db, demoEmployeeEmails());
+      if (added) console.log(`Added ${added} sample BPO work-queue tasks for the demo agent account.`);
+    } catch (err) {
+      console.warn("Could not add sample work-queue tasks:", err?.message || err);
     }
     return;
   }
@@ -1013,6 +1030,8 @@ export async function bootstrapDatabase() {
          ($1, $2, 'requester', 'Hello HR! Could a live HR specialist assist me with adding my spouse as an HMO dependent before the Q2 renewal cutoff?', now() - interval '8 minutes')`,
       [ticket2.id, employee.id]
     );
+
+    await seedDemoAgentTasks(client, demoEmployeeEmails());
 
     await client.query("COMMIT");
     console.log("Embedded PostgreSQL database initialized and seeded with OmniWorkforce demo data.");

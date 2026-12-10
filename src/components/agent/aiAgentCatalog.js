@@ -314,6 +314,13 @@ export function getDashboardMeta(activeNav, role) {
         label: "Support Desk",
         quickActions: byIds(["support-tickets", "open-ticket", "inbox-check", "board-summary"]),
       };
+    case "employee-tasks":
+    case "admin-tasks":
+    case "hr-tasks":
+      return {
+        label: "Work Queue",
+        quickActions: byIds(["open-ticket", "inbox-check", "board-summary", "my-payslip"]),
+      };
     case "hr-payslips":
     case "recruitment-payslips":
     case "employee-payslips":

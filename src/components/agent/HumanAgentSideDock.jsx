@@ -35,6 +35,10 @@ function getDashboardLabel(activeNav, role) {
       return "Department Email";
     case "ai-agent":
       return "Workforce AI Agent";
+    case "employee-tasks":
+    case "admin-tasks":
+    case "hr-tasks":
+      return "Work Queue";
     case "hr-payslips":
     case "recruitment-payslips":
     case "employee-payslips":

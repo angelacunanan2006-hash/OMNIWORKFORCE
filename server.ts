@@ -17,6 +17,7 @@ import notificationsRoutes from "./backend/routes/notifications.routes.js";
 import jobPostingsRoutes from "./backend/routes/jobPostings.routes.js";
 import conversationsRoutes from "./backend/routes/conversations.routes.js";
 import payrollRunsRoutes from "./backend/routes/payrollRuns.routes.js";
+import agentTasksRoutes from "./backend/routes/agentTasks.routes.js";
 import aiAgentRoutes from "./backend/routes/aiAgent.routes.js";
 import humanAgentRoutes from "./backend/routes/humanAgent.routes.js";
 import analyticsRoutes from "./backend/routes/analytics.routes.js";
@@ -168,6 +169,7 @@ app.use("/api/users/me/mfa", loginLimiter);
   });
   app.use("/api/ai-agent", aiAgentLimiter, aiAgentRoutes);
   app.use("/api/human-agent", humanAgentRoutes);
+  app.use("/api/agent-tasks", agentTasksRoutes);
   app.use("/api/analytics", aiAgentLimiter, analyticsRoutes);
 
   app.use("/api/payroll-runs", payrollRunsRoutes);
@@ -195,7 +197,7 @@ app.use("/api/audit-logs", auditRoutes);
 
   app.use((err: { code?: string; status?: number; type?: string; message?: string }, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
     if (err?.type === "entity.too.large" || err?.status === 413) {
-      return res.status(413).json({ error: "Uploaded payload is too large. Please keep attachments under 4 MB." });
+      return res.status(413).json({ error: "That upload is too large. Files and pictures in one message can total 3 MB." });
     }
     if (err?.code === "22P02") {
       return res.status(400).json({ error: "Invalid identifier or field format." });

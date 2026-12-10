@@ -64,8 +64,13 @@ The page's JavaScript is always readable by anyone, so nothing secret may live i
 | A broken `DATABASE_URL` silently produced an empty in-memory database | Looks like data loss, and accounts reset | 503 on Vercel; `npm run db:check` tells you what is wrong |
 | A changed or reset password did not end the old sign-ins | A stolen session survived until it expired (8 hours) | Each account has a session number; tokens carry it; a password change/reset or an Admin MFA reset ends every older token at once (tested) |
 | Passwords only needed 8 characters, and `Password123` was allowed | Easy guessing | 10+ characters, common/keyboard-run/email-based passwords refused (`password-policy.js`, tested) |
-| No automatic tests on GitHub | A broken change could reach the live site unnoticed | GitHub Actions runs type check, 129 tests, the build and a no-source-maps check on every push |
+| No automatic tests on GitHub | A broken change could reach the live site unnoticed | GitHub Actions runs type check, the full test suite, the build and a no-source-maps check on every push |
 | Nothing warned if the login-signing secret was missing or weak | A guessable secret lets anyone forge an Admin sign-in | The Admin analytics page shows the secret's strength (never the value) |
+| Announcement pictures were stored and sent inside the feed list, with limits that disagreed with Vercel's 4.5 MB body limit | Large posts failed on the live site and the feed got heavy | Pictures are shrunk in the browser, stored once, and served per picture to signed-in users; one shared 3 MB rule for announcements and email |
+| Email attachments had a short allowlist and sent file contents in every inbox list | Users could not send ZIPs and similar; slow inbox | Shared file rules (blocklist for programs and scripts, header checks); inbox lists no longer carry file contents |
+| `npm install` on a fresh checkout failed with a dependency conflict (unused `esbuild` devDependency) | Anyone cloning the repo could not install it | Unused package removed, `bun.lock` regenerated; clean install, build and tests verified |
+| Some text (menu labels, dividers, due-soon tags) was below WCAG AA contrast; a button was nested in a button in the email list; hidden file inputs had no labels | Hard to read for low-vision users; confusing for screen readers | Colours darkened, the email row restructured, labels added; an automated axe-core scan of 7 key screens reports 0 violations |
+| No test proved every API route needs a sign-in, or that the role table in the README is true | A new route could ship open by mistake | `access-control.test.js` checks every route file, every non-sign-in route (401 without a token) and a 22-action x 5-role matrix |
 
 ## Owner checklist for a public Vercel deployment
 
@@ -116,7 +121,26 @@ are refused (503) rather than allowed without the second step.
 - If `MFA_ENCRYPTION_KEY` (or `JWT_SECRET` when no separate key is set) changes, stored authenticator
   secrets can no longer be read. Recovery codes still work, then reset and re-enrol.
 
+## Pictures and files (Main Board and email)
+
+- Allowed: PDF, Office, OpenDocument, RTF, archives (ZIP, 7z, RAR, GZ), PNG / JPG / GIF / WebP and
+  plain text formats. Refused: programs, scripts, web pages, SVG and macro-enabled Office files, by
+  the last extension (`report.pdf.exe` is refused). Known types must match their real file header;
+  text types must not contain binary NUL bytes.
+- Size: 3 MB in total per announcement or email (a hosting limit: Vercel functions refuse request
+  bodies of about 4.5 MB and base64 adds a third). Pictures are shrunk in the browser first.
+- Downloads are sent as attachments with `X-Content-Type-Options: nosniff` and
+  `Content-Security-Policy: default-src 'none'; sandbox`, so a file can never run on the site's origin.
+  Announcement pictures are served by `/api/posts/:id/image`, only to signed-in users, and are never
+  embedded in the feed list (keeps responses small).
+- Creating and deleting announcements is written to the audit log.
+- **Not scanned for viruses.** Add a scanning service before opening this to the public.
+
 ## Known limitations (honest list)
+
+- Files and pictures live in the database (BYTEA or base64). This is fine for a defense and light use,
+  but a production system should move them to object storage (Supabase Storage / Vercel Blob) and
+  add malware scanning, which would also lift the 3 MB limit.
 
 - **Checked on Vercel:** the security headers (CSP, frame, HSTS, no-sniff, referrer, permissions) are
   returned by a real Vercel preview deployment for pages and by the production API; source maps return

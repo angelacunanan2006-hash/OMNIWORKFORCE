@@ -1,6 +1,17 @@
 import Post from "../models/Post.js";
 import { asyncHandler } from "../middleware/asyncHandler.js";
 import { broadcast } from "../sockets/index.js";
+import { parseImageDataUrl } from "../services/postImage.js";
+import {
+  DOWNLOAD_HEADERS,
+  GENERIC_MIME,
+  MAX_TOTAL_BYTES,
+  SAFE_MIMES,
+  contentDisposition,
+  parseAttachment,
+} from "../services/fileAttachment.js";
+
+const MAX_ANNOUNCEMENT_FILES = 3;
 
 export const getAll = asyncHandler(async (req, res) => {
   res.json(await Post.getAll(req.user.id));
@@ -10,9 +21,7 @@ export const getAll = asyncHandler(async (req, res) => {
 // The live broadcast only happens after requireAuth + requireRole have
 // already allowed this request through, so a role that isn't allowed to
 // post (Recruitment, Agent/Employee) never triggers one.
-const SAFE_DATA_IMAGE_RE = /^data:image\/(png|jpeg|jpg|webp|gif);base64,[A-Za-z0-9+/=]+$/;
 const MAX_POST_BODY_LEN = 1000;
-const MAX_IMAGE_DATA_LEN = 5 * 1024 * 1024; // 5MB base64 ceiling
 
 export const create = asyncHandler(async (req, res) => {
   const rawBody = typeof req.body?.body === "string" ? req.body.body.trim() : "";
@@ -22,21 +31,74 @@ export const create = asyncHandler(async (req, res) => {
   }
 
   let safeImage = null;
+  let imageBytes = 0;
   if (req.body?.image != null && req.body.image !== "") {
-    if (typeof req.body.image !== "string" || req.body.image.length > MAX_IMAGE_DATA_LEN) {
-      return res.status(400).json({ error: "Image attachment must be a valid image under 5 MB." });
-    }
-    if (!SAFE_DATA_IMAGE_RE.test(req.body.image)) {
-      return res.status(400).json({ error: "Only PNG, JPG, WebP, or GIF image attachments are allowed." });
-    }
+    const parsed = parseImageDataUrl(req.body.image);
+    if (parsed.error) return res.status(400).json({ error: parsed.error });
     safeImage = req.body.image;
+    imageBytes = parsed.buffer.length;
   }
 
-  await Post.create({ author_id: req.user.id, body: rawBody, image: safeImage });
+  const rawFiles = req.body?.attachments;
+  if (rawFiles != null && !Array.isArray(rawFiles)) {
+    return res.status(400).json({ error: "attachments must be a list of files." });
+  }
+  if ((rawFiles?.length || 0) > MAX_ANNOUNCEMENT_FILES) {
+    return res.status(400).json({ error: `You can attach up to ${MAX_ANNOUNCEMENT_FILES} files to one announcement.` });
+  }
+  const files = [];
+  let totalBytes = imageBytes;
+  for (const item of rawFiles || []) {
+    const parsed = parseAttachment(item);
+    if (parsed.error) return res.status(400).json({ error: parsed.error });
+    totalBytes += parsed.buffer.length;
+    files.push(parsed);
+  }
+  if (totalBytes > MAX_TOTAL_BYTES) {
+    return res.status(413).json({
+      error: `The picture and files in one announcement can total ${MAX_TOTAL_BYTES / (1024 * 1024)} MB. Remove a file or post it separately.`,
+    });
+  }
+
+  const postId = await Post.createWithAttachments({ author_id: req.user.id, body: rawBody, image: safeImage, attachments: files });
   const posts = await Post.getAll(req.user.id);
-  const newPost = posts[0];
+  const newPost = posts.find((post) => String(post.id) === String(postId)) || posts[0];
   broadcast("post:created", newPost);
   res.status(201).json(newPost);
+});
+
+export const getImage = asyncHandler(async (req, res) => {
+  const id = Number(req.params.id);
+  const stored = Number.isInteger(id) && id > 0 ? await Post.getImageById(id) : null;
+  const parsed = stored ? parseImageDataUrl(stored) : null;
+  if (!parsed || parsed.error) return res.status(404).json({ error: "Image not found." });
+  res.set({
+    "Content-Type": parsed.mime,
+    "Content-Length": String(parsed.buffer.length),
+    "Cache-Control": "private, max-age=3600",
+    "X-Content-Type-Options": "nosniff",
+    "Content-Security-Policy": "default-src 'none'; sandbox",
+  });
+  res.send(parsed.buffer);
+});
+
+// A file attached to an announcement. Always sent as a download, never shown inside the page.
+export const getAttachment = asyncHandler(async (req, res) => {
+  const postId = Number(req.params.id);
+  const attachmentId = Number(req.params.attachmentId);
+  const file =
+    Number.isInteger(postId) && postId > 0 && Number.isInteger(attachmentId) && attachmentId > 0
+      ? await Post.getAttachment(postId, attachmentId)
+      : null;
+  if (!file) return res.status(404).json({ error: "File not found." });
+  const buffer = Buffer.from(file.data);
+  res.set({
+    ...DOWNLOAD_HEADERS,
+    "Content-Type": SAFE_MIMES.has(file.mime_type) ? file.mime_type : GENERIC_MIME,
+    "Content-Length": String(buffer.length),
+    "Content-Disposition": contentDisposition(file.file_name),
+  });
+  res.send(buffer);
 });
 
 export const remove = asyncHandler(async (req, res) => {

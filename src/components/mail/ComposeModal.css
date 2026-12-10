@@ -261,3 +261,15 @@
     width: auto;
   }
 }
+
+.compose-attach-hint {
+  margin-right: auto;
+  padding-left: 10px;
+  color: var(--text-muted);
+  font-size: 0.72rem;
+  white-space: nowrap;
+}
+
+@media (max-width: 520px) {
+  .compose-attach-hint { display: none; }
+}

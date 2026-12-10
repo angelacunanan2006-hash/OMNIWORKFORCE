@@ -7,11 +7,33 @@ const Post = {
   // whether *that* user has reacted to each post.
   async getAll(viewerId) {
     const { rows: posts } = await db.query(
-      `SELECT posts.*, users.email AS author_email, users.role AS author_role
+      // An uploaded picture is stored inside the row as a data URL. The list gets a short address
+      // for it ("/api/posts/12/image") rather than the picture itself; ordinary web addresses and
+      // bundled files (the seeded celebration photo) are passed through unchanged.
+      `SELECT posts.id, posts.author_id, posts.body, posts.created_at,
+              CASE WHEN posts.image LIKE 'data:%' THEN '/api/posts/' || posts.id || '/image' ELSE posts.image END AS image,
+              users.email AS author_email, users.role AS author_role
        FROM posts
        LEFT JOIN users ON users.id = posts.author_id
        ORDER BY posts.created_at DESC`
     );
+
+    // File names, types and sizes only; the files themselves are fetched one at a time.
+    const { rows: fileRows } = await db.query(
+      "SELECT id, post_id, file_name, mime_type, size_bytes FROM post_attachments ORDER BY id"
+    );
+    const filesByPost = new Map();
+    for (const row of fileRows) {
+      const list = filesByPost.get(String(row.post_id)) || [];
+      list.push({
+        id: String(row.id),
+        name: row.file_name,
+        mime_type: row.mime_type,
+        size: Number(row.size_bytes),
+        url: `/api/posts/${row.post_id}/attachments/${row.id}`,
+      });
+      filesByPost.set(String(row.post_id), list);
+    }
 
     const { rows: reactionCounts } = await db.query(
       "SELECT post_id, type, COUNT(*) AS count FROM reactions GROUP BY post_id, type"
@@ -38,8 +60,13 @@ const Post = {
       for (const row of viewerReactions) {
         if (row.post_id === post.id && reactions[row.type]) reactions[row.type].reacted = true;
       }
-      return { ...post, reactions };
+      return { ...post, attachments: filesByPost.get(String(post.id)) || [], reactions };
     });
+  },
+
+  async getImageById(id) {
+    const { rows } = await db.query("SELECT image FROM posts WHERE id = $1 AND image LIKE 'data:%'", [id]);
+    return rows[0]?.image ?? null;
   },
 
   async create({ author_id, body, image }) {
@@ -48,6 +75,40 @@ const Post = {
       [author_id, body, image ?? null]
     );
     return rows[0].id;
+  },
+
+  // One announcement with its picture and files, saved together or not at all.
+  async createWithAttachments({ author_id, body, image, attachments = [] }) {
+    const client = await db.connect();
+    try {
+      await client.query("BEGIN");
+      const { rows } = await client.query(
+        "INSERT INTO posts (author_id, body, image) VALUES ($1, $2, $3) RETURNING id",
+        [author_id, body, image ?? null]
+      );
+      for (const file of attachments) {
+        await client.query(
+          `INSERT INTO post_attachments (post_id, file_name, mime_type, size_bytes, data)
+           VALUES ($1, $2, $3, $4, $5)`,
+          [rows[0].id, file.name, file.mime, file.buffer.length, file.buffer]
+        );
+      }
+      await client.query("COMMIT");
+      return rows[0].id;
+    } catch (err) {
+      await client.query("ROLLBACK").catch(() => {});
+      throw err;
+    } finally {
+      client.release();
+    }
+  },
+
+  async getAttachment(postId, attachmentId) {
+    const { rows } = await db.query(
+      "SELECT file_name, mime_type, data FROM post_attachments WHERE id = $1 AND post_id = $2",
+      [attachmentId, postId]
+    );
+    return rows[0] || null;
   },
 
   async remove(id) {

@@ -343,3 +343,40 @@ CREATE TABLE IF NOT EXISTS rate_limit_hits (
   reset_at TIMESTAMPTZ NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_rate_limit_hits_reset_at ON rate_limit_hits (reset_at);
+
+-- ---------------------------------------------------------------------------
+-- BPO work queue: the day-to-day tasks a contact-centre agent works through
+-- (customer queue, QA coaching, compliance training, back-office, scheduling).
+-- Admin and HR assign them; the agent moves them To Do -> In Progress -> Done.
+-- ---------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS agent_tasks (
+  id           BIGSERIAL PRIMARY KEY,
+  assigned_to  BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  assigned_by  BIGINT REFERENCES users(id) ON DELETE SET NULL,
+  title        TEXT NOT NULL,
+  description  TEXT NOT NULL DEFAULT '',
+  category     TEXT NOT NULL DEFAULT 'Customer Queue'
+    CHECK (category IN ('Customer Queue', 'Quality & Coaching', 'Training & Compliance', 'Back-office', 'Scheduling')),
+  priority     TEXT NOT NULL DEFAULT 'Normal' CHECK (priority IN ('Low', 'Normal', 'High', 'Urgent')),
+  status       TEXT NOT NULL DEFAULT 'To Do' CHECK (status IN ('To Do', 'In Progress', 'Done')),
+  due_at       TIMESTAMPTZ,
+  created_at   TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at   TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  completed_at TIMESTAMPTZ
+);
+CREATE INDEX IF NOT EXISTS idx_agent_tasks_assignee ON agent_tasks (assigned_to, status, due_at);
+
+-- ---------------------------------------------------------------------------
+-- Files attached to Main Board announcements (PDF, Word, Excel, PowerPoint, CSV, text).
+-- Pictures live in posts.image; these are the documents.
+-- ---------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS post_attachments (
+  id         BIGSERIAL PRIMARY KEY,
+  post_id    BIGINT NOT NULL REFERENCES posts(id) ON DELETE CASCADE,
+  file_name  TEXT NOT NULL,
+  mime_type  TEXT NOT NULL,
+  size_bytes INTEGER NOT NULL,
+  data       BYTEA NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_post_attachments_post ON post_attachments (post_id);

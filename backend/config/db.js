@@ -1,24 +1,9 @@
 import pg from "pg";
 import { PGlite } from "@electric-sql/pglite";
 import "dotenv/config";
+import { cleanDatabaseUrl, explainBadDatabaseUrl, isValidPostgresUrl } from "./database-url.js";
 
 const { Pool } = pg;
-
-function isValidPostgresUrl(raw) {
-  if (!raw || typeof raw !== "string") return false;
-  const trimmed = raw.trim();
-  if (!/^postgres(ql)?:\/\//i.test(trimmed)) return false;
-  try {
-    const parsed = new URL(trimmed);
-    const host = (parsed.hostname || "").toLowerCase();
-    if (!host || host === "base" || host === "host" || host === "hostname") {
-      return false;
-    }
-    return true;
-  } catch {
-    return false;
-  }
-}
 
 function createEmbeddedDb() {
   // Embedded in-memory PostgreSQL (PGlite WASM) so the full SQL schema,
@@ -91,10 +76,7 @@ let readyPromise = null;
 export async function ensureDatabaseReady() {
   if (readyPromise) return readyPromise;
   readyPromise = (async () => {
-    const rawUrl = (process.env.DATABASE_URL || "")
-      .trim()
-      .replace(/^["']|["']$/g, "")
-      .trim();
+    const rawUrl = cleanDatabaseUrl(process.env.DATABASE_URL);
     if (isValidPostgresUrl(rawUrl)) {
       const parsedDbUrl = new URL(rawUrl);
       const dbHost = (parsedDbUrl.hostname || "").toLowerCase();
@@ -139,6 +121,22 @@ export async function ensureDatabaseReady() {
         );
       }
     } else {
+      // A value was typed but cannot be read as a database address (for example a password with a "/"
+      // in it). On a hosted deployment that must be a loud failure too, never a quiet switch to
+      // temporary storage. The message gives a hint and never repeats the value.
+      if (
+        rawUrl &&
+        String(process.env.VERCEL || "").trim() &&
+        String(process.env.ALLOW_EMBEDDED_FALLBACK || "").trim().toLowerCase() !== "true"
+      ) {
+        readyPromise = null;
+        const failure = new Error(
+          `DATABASE_URL is set but is not a valid database address (${explainBadDatabaseUrl(rawUrl)}). ` +
+            "Refusing to fall back to the temporary in-memory database on a hosted deployment."
+        );
+        failure.dbUnavailable = true;
+        throw failure;
+      }
       console.log("Using embedded PostgreSQL (PGlite).");
     }
 

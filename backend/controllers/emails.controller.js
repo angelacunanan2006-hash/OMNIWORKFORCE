@@ -3,159 +3,63 @@ import Email from "../models/Email.js";
 import { asyncHandler } from "../middleware/asyncHandler.js";
 import { notifyRole } from "../services/notify.js";
 import { ALL_ROLES, ROLES } from "../constants/roles.js";
+import {
+  DOWNLOAD_HEADERS,
+  INLINE_IMAGE_MIMES,
+  MAX_TOTAL_BYTES,
+  SAFE_MIMES,
+  GENERIC_MIME,
+  cleanFileName,
+  contentDisposition,
+  parseAttachment,
+} from "../services/fileAttachment.js";
 
 const MAX_ATTACHMENTS = 5;
-const MAX_FILE_BYTES = 2.5 * 1024 * 1024; // 2.5 MB per file
-const MAX_TOTAL_BYTES = 4 * 1024 * 1024; // 4 MB total per email
 
-const ALLOWED_MIME_TYPES = new Set([
-  "application/pdf",
-  "text/plain",
-  "text/csv",
-  "application/csv",
-  "application/msword",
-  "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-  "application/vnd.ms-excel",
-  "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-  "application/vnd.ms-powerpoint",
-  "application/vnd.openxmlformats-officedocument.presentationml.presentation",
-  "image/png",
-  "image/jpeg",
-  "image/webp",
-  "image/gif",
-]);
-
-const SAFE_INLINE_IMAGE_MIMES = new Set([
-  "image/png",
-  "image/jpeg",
-  "image/webp",
-  "image/gif",
-]);
-
-const EXTENSION_MIME_FALLBACK = {
-  ".pdf": "application/pdf",
-  ".txt": "text/plain",
-  ".csv": "text/csv",
-  ".doc": "application/msword",
-  ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-  ".xls": "application/vnd.ms-excel",
-  ".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-  ".ppt": "application/vnd.ms-powerpoint",
-  ".pptx": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
-  ".png": "image/png",
-  ".jpg": "image/jpeg",
-  ".jpeg": "image/jpeg",
-  ".webp": "image/webp",
-  ".gif": "image/gif",
-};
-
-function sanitizeFilename(rawName) {
-  const base = String(rawName || "attachment")
-    .replace(/[/\\]/g, "_")
-    .replace(/[\u0000-\u001F\u007F"<>|:*?]/g, "")
-    .replace(/^\.+/, "")
-    .trim();
-  const clean = base.slice(0, 140);
-  return clean || "attachment";
+function badRequest(message, status = 400) {
+  const err = new Error(message);
+  err.status = status;
+  return err;
 }
 
-function inferMimeFromExtension(filename) {
-  const idx = filename.lastIndexOf(".");
-  if (idx === -1) return "";
-  const ext = filename.slice(idx).toLowerCase();
-  return EXTENSION_MIME_FALLBACK[ext] || "";
-}
-
+// Turns the files the browser sent ({ name, dataUrl | data }) into what is stored with the email.
+// The kind of file comes from its name and its first bytes, never from what the browser claims.
 function validateAndNormalizeAttachments(rawAttachments) {
   if (rawAttachments === undefined || rawAttachments === null) return [];
-  if (!Array.isArray(rawAttachments)) {
-    const err = new Error("attachments must be an array.");
-    err.status = 400;
-    throw err;
-  }
+  if (!Array.isArray(rawAttachments)) throw badRequest("attachments must be an array.");
   if (rawAttachments.length > MAX_ATTACHMENTS) {
-    const err = new Error(`You can attach up to ${MAX_ATTACHMENTS} files per email.`);
-    err.status = 400;
-    throw err;
+    throw badRequest(`You can attach up to ${MAX_ATTACHMENTS} files per email.`);
   }
 
   let totalBytes = 0;
   const normalized = [];
-
   for (const item of rawAttachments) {
-    if (!item || typeof item !== "object") {
-      const err = new Error("Invalid attachment entry.");
-      err.status = 400;
-      throw err;
-    }
+    if (!item || typeof item !== "object") throw badRequest("Invalid attachment entry.");
 
-    const safeName = sanitizeFilename(item.name);
-    let mimeType = typeof item.mime_type === "string" ? item.mime_type.trim().toLowerCase() : "";
-    let base64Data = "";
-
+    let base64 = "";
     if (typeof item.dataUrl === "string" && item.dataUrl.trim()) {
-      const match = item.dataUrl.trim().match(/^data:([^;,\s]+)?;base64,([A-Za-z0-9+/=\s]+)$/);
-      if (!match) {
-        const err = new Error(`Invalid file encoding for "${safeName}".`);
-        err.status = 400;
-        throw err;
-      }
-      if (!mimeType && match[1]) mimeType = match[1].trim().toLowerCase();
-      base64Data = match[2].replace(/\s+/g, "");
-    } else if (typeof item.data === "string" && item.data.trim()) {
-      const cleaned = item.data.replace(/\s+/g, "");
-      if (!/^[A-Za-z0-9+/=]+$/.test(cleaned)) {
-        const err = new Error(`Invalid base64 content for "${safeName}".`);
-        err.status = 400;
-        throw err;
-      }
-      base64Data = cleaned;
-    } else {
-      const err = new Error(`Attachment "${safeName}" has no file data.`);
-      err.status = 400;
-      throw err;
+      const match = item.dataUrl.trim().match(/^data:[^;,\s]*(?:;[^;,\s]+)*;base64,([A-Za-z0-9+/=\s]+)$/);
+      if (!match) throw badRequest(`Invalid file encoding for "${cleanFileName(item.name) || "attachment"}".`);
+      base64 = match[1];
+    } else if (typeof item.data === "string") {
+      base64 = item.data;
     }
 
-    if (!mimeType || mimeType === "application/octet-stream") {
-      mimeType = inferMimeFromExtension(safeName);
-    }
+    const parsed = parseAttachment({ name: item.name, data: base64 });
+    if (parsed.error) throw badRequest(parsed.error);
 
-    if (!ALLOWED_MIME_TYPES.has(mimeType)) {
-      const err = new Error(
-        `Unsupported file type for "${safeName}". Allowed: PDF, Word, Excel, PowerPoint, CSV, TXT, PNG, JPG, WEBP, GIF.`
-      );
-      err.status = 400;
-      throw err;
-    }
-
-    const buffer = Buffer.from(base64Data, "base64");
-    const size = buffer.length;
-    if (size === 0) {
-      const err = new Error(`Attachment "${safeName}" is empty.`);
-      err.status = 400;
-      throw err;
-    }
-    if (size > MAX_FILE_BYTES) {
-      const err = new Error(`"${safeName}" exceeds the 2.5 MB per-file limit.`);
-      err.status = 413;
-      throw err;
-    }
-    totalBytes += size;
+    totalBytes += parsed.buffer.length;
     if (totalBytes > MAX_TOTAL_BYTES) {
-      const err = new Error("Total attachments exceed the 4 MB limit per email.");
-      err.status = 413;
-      throw err;
+      throw badRequest(`Files in one email can total ${MAX_TOTAL_BYTES / (1024 * 1024)} MB. Remove a file or send it in a second email.`, 413);
     }
-
     normalized.push({
       id: `att-${crypto.randomUUID()}`,
-      name: safeName,
-      mime_type: mimeType === "application/csv" ? "text/csv" : mimeType,
-      size,
-      data: buffer.toString("base64"),
+      name: parsed.name,
+      mime_type: parsed.mime,
+      size: parsed.buffer.length,
+      data: parsed.buffer.toString("base64"),
     });
   }
-
   return normalized;
 }
 
@@ -224,21 +128,17 @@ export const downloadAttachment = asyncHandler(async (req, res) => {
     return res.status(404).json({ error: "Attachment not found." });
   }
 
-  const safeMime = ALLOWED_MIME_TYPES.has(attachment.mime_type)
-    ? attachment.mime_type
-    : "application/octet-stream";
-  const safeName = sanitizeFilename(attachment.name);
-  const asciiFallback = safeName.replace(/[^\x20-\x7E]/g, "_").replace(/"/g, "");
-  const isInline = req.query.inline === "1" && SAFE_INLINE_IMAGE_MIMES.has(safeMime);
+  const safeMime = SAFE_MIMES.has(attachment.mime_type) ? attachment.mime_type : GENERIC_MIME;
+  const safeName = cleanFileName(attachment.name) || "attachment";
+  const isInline = req.query.inline === "1" && INLINE_IMAGE_MIMES.has(safeMime);
 
   const buffer = Buffer.from(attachment.data, "base64");
-  res.setHeader("X-Content-Type-Options", "nosniff");
-  res.setHeader("Content-Type", safeMime);
-  res.setHeader("Content-Length", String(buffer.length));
-  res.setHeader(
-    "Content-Disposition",
-    `${isInline ? "inline" : "attachment"}; filename="${asciiFallback}"; filename*=UTF-8''${encodeURIComponent(safeName)}`
-  );
+  res.set({
+    ...DOWNLOAD_HEADERS,
+    "Content-Type": safeMime,
+    "Content-Length": String(buffer.length),
+    "Content-Disposition": contentDisposition(safeName, isInline),
+  });
   res.send(buffer);
 });
 

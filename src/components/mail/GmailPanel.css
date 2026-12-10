@@ -246,11 +246,35 @@
   background: #ffffff;
   padding: 13px 20px;
   display: grid;
-  grid-template-columns: 28px minmax(170px, 220px) minmax(0, 1fr) auto;
+  grid-template-columns: 28px minmax(0, 1fr);
   align-items: center;
   gap: 12px;
   cursor: pointer;
   transition: background-color 0.15s ease;
+}
+
+/* The whole row opens the message; the keyboard-reachable control is this button, so the star
+   button beside it is never nested inside another button. */
+.gmail-row-open {
+  display: grid;
+  grid-template-columns: minmax(170px, 220px) minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.gmail-row-open:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 4px;
+  border-radius: 6px;
 }
 
 .gmail-email-row:hover {
@@ -333,6 +357,7 @@
 }
 
 .gmail-subject-snippet {
+  display: block;
   min-width: 0;
   font-size: 0.83rem;
   color: var(--text-muted);
@@ -658,11 +683,11 @@
     border-bottom: 1px solid var(--border);
   }
 
-  .gmail-email-row {
-    grid-template-columns: 28px minmax(0, 1fr) auto;
+  .gmail-row-open {
+    grid-template-columns: minmax(0, 1fr) auto;
   }
 
   .gmail-subject-snippet {
-    grid-column: 2 / -1;
+    grid-column: 1 / -1;
   }
 }

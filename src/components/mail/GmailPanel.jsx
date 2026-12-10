@@ -378,16 +378,8 @@ export default function GmailPanel({
                   filteredEmails.map((email) => (
                     <div
                       key={email.id}
-                      role="button"
-                      tabIndex={0}
                       className={`gmail-email-row ${email.unread ? "unread" : ""}`}
                       onClick={() => handleSelectEmail(email)}
-                      onKeyDown={(event) => {
-                        if (event.key === "Enter" || event.key === " ") {
-                          event.preventDefault();
-                          handleSelectEmail(email);
-                        }
-                      }}
                     >
                       <motion.button
                         type="button"
@@ -405,34 +397,43 @@ export default function GmailPanel({
                         </Icon>
                       </motion.button>
 
-                      <div className="gmail-sender-cell">
-                        <span className="gmail-row-avatar" aria-hidden="true">
-                          <HumanAvatar name={email.sender} />
-                        </span>
-                        <span className="gmail-sender">{email.sender}</span>
-                        {email.unread && <span className="gmail-unread-dot" aria-label="Unread" />}
-                      </div>
-
-                      <div className="gmail-subject-snippet">
-                        <strong>{email.subject}</strong>
-                        <span className="gmail-snippet-sep"> — </span>
-                        <span className="gmail-snippet-text">{email.snippet}</span>
-                      </div>
-
-                      <div className="gmail-row-meta">
-                        {email.attachments?.length > 0 && (
-                          <span
-                            className="gmail-row-att"
-                            title={`${email.attachments.length} file${email.attachments.length === 1 ? "" : "s"} attached`}
-                          >
-                            <Icon style={{ width: 13, height: 13 }}>
-                              <path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48" />
-                            </Icon>
-                            <span>{email.attachments.length}</span>
+                      <button
+                        type="button"
+                        className="gmail-row-open"
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          handleSelectEmail(email);
+                        }}
+                      >
+                        <span className="gmail-sender-cell">
+                          <span className="gmail-row-avatar" aria-hidden="true">
+                            <HumanAvatar name={email.sender} />
                           </span>
-                        )}
-                        <time className="gmail-date">{email.time}</time>
-                      </div>
+                          <span className="gmail-sender">{email.sender}</span>
+                          {email.unread && <span className="gmail-unread-dot" aria-label="Unread" />}
+                        </span>
+
+                        <span className="gmail-subject-snippet">
+                          <strong>{email.subject}</strong>
+                          <span className="gmail-snippet-sep"> — </span>
+                          <span className="gmail-snippet-text">{email.snippet}</span>
+                        </span>
+
+                        <span className="gmail-row-meta">
+                          {email.attachments?.length > 0 && (
+                            <span
+                              className="gmail-row-att"
+                              title={`${email.attachments.length} file${email.attachments.length === 1 ? "" : "s"} attached`}
+                            >
+                              <Icon style={{ width: 13, height: 13 }}>
+                                <path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48" />
+                              </Icon>
+                              <span>{email.attachments.length}</span>
+                            </span>
+                          )}
+                          <time className="gmail-date">{email.time}</time>
+                        </span>
+                      </button>
                     </div>
                   ))
                 ) : (

@@ -2,7 +2,13 @@ import db from "../config/db.js";
 
 // Every list query also pulls the sender's address — the inbox needs to
 // show who a message is FROM, and the emails table only stores sender_id.
-const WITH_SENDER = `SELECT emails.*, users.email AS sender_email
+//
+// The files themselves stay in the database: the list only gets each file's name, type and size
+// (the "data" part is dropped inside the query), so opening the inbox never drags megabytes along.
+const WITH_SENDER = `SELECT emails.id, emails.sender_id, emails.recipient, emails.recipient_role,
+    emails.subject, emails.body, emails.folder, emails.is_read, emails.created_at,
+    COALESCE((SELECT jsonb_agg(att - 'data') FROM jsonb_array_elements(emails.attachments) AS att), '[]'::jsonb) AS attachments,
+    users.email AS sender_email
   FROM emails LEFT JOIN users ON users.id = emails.sender_id`;
 
 function stripAttachmentData(row) {

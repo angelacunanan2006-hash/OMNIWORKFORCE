@@ -9,6 +9,7 @@ import ApplicantsView from "./components/dashboard/ApplicantsView";
 import HRDashboard from "./components/dashboard/HRDashboard";
 import RecruitmentDashboard from "./components/dashboard/RecruitmentDashboard";
 import EmployeeDashboard from "./components/dashboard/EmployeeDashboard";
+import AgentTasksView from "./components/tasks/AgentTasksView";
 import AdminDashboard from "./components/dashboard/AdminDashboard";
 import AtsPipeline from "./components/ats/AtsPipeline";
 import OwnPayslips from "./components/payroll/OwnPayslips";
@@ -120,6 +121,9 @@ export default function OmniWorkforceApp() {
 		"hr-payslips": "Own Payslip",
 		"recruitment-payslips": "Own Payslip",
 		"employee-payslips": "Own Payslip",
+		"employee-tasks": "My Tasks",
+		"admin-tasks": "Team Tasks",
+		"hr-tasks": "Team Tasks",
 		"main-board": "Main Board",
 		"messages": "Department Mail",
 		"admin-messenger": "Team Messenger",
@@ -217,7 +221,7 @@ export default function OmniWorkforceApp() {
 														{auth.role === ROLES.RECRUITERS_HR && <RecruitmentDashboard authHeader={auth.authHeader} showToast={showToast} role={auth.role} />}
 														{auth.role === ROLES.RECRUITMENT && <RecruitmentDashboard authHeader={auth.authHeader} showToast={showToast} role={auth.role} />}
 														{auth.role === ROLES.PAYROLL && <AdminPayrollDashboard authHeader={auth.authHeader} showToast={showToast} />}
-														{auth.role === ROLES.EMPLOYEE && <EmployeeDashboard email={auth.loggedInEmail} navigate={switchNavTab} />}
+														{auth.role === ROLES.EMPLOYEE && <EmployeeDashboard email={auth.loggedInEmail} navigate={switchNavTab} authHeader={auth.authHeader} />}
 														{auth.role !== ROLES.ADMIN && auth.role !== ROLES.RECRUITERS_HR && auth.role !== ROLES.RECRUITMENT && auth.role !== ROLES.PAYROLL && auth.role !== ROLES.EMPLOYEE && activeSubTab === "dashboard-view" && <ReferralDashboard copyLink={copyLink} />}
 														{auth.role !== ROLES.ADMIN && auth.role !== ROLES.RECRUITERS_HR && auth.role !== ROLES.RECRUITMENT && auth.role !== ROLES.PAYROLL && auth.role !== ROLES.EMPLOYEE && activeSubTab === "applicants-view" && <ApplicantsView showToast={showToast} />}
 													</>
@@ -257,6 +261,15 @@ export default function OmniWorkforceApp() {
 														socket={socket}
 														colleaguesPath="/conversations/colleagues"
 													/>
+												)}
+												{activeNav === "employee-tasks" && auth.role === ROLES.EMPLOYEE && (
+													<AgentTasksView role={auth.role} authHeader={auth.authHeader} showToast={showToast} socket={socket} />
+												)}
+												{activeNav === "admin-tasks" && auth.role === ROLES.ADMIN && (
+													<AgentTasksView role={auth.role} authHeader={auth.authHeader} showToast={showToast} socket={socket} />
+												)}
+												{activeNav === "hr-tasks" && auth.role === ROLES.RECRUITERS_HR && (
+													<AgentTasksView role={auth.role} authHeader={auth.authHeader} showToast={showToast} socket={socket} />
 												)}
 												{activeNav === "employee-payslips" && auth.role === ROLES.EMPLOYEE && <OwnPayslips authHeader={auth.authHeader} showToast={showToast} />}
 												{activeNav === "employee-messenger" && auth.role === ROLES.EMPLOYEE && (
