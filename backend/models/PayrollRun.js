@@ -3,6 +3,7 @@ import {
   calculatePayslipTotals,
   parseMonthlyBaseSalary,
 } from "../services/payroll-calculations.js";
+import { checkPayrollStep } from "../services/payrollRunRules.js";
 
 async function getPayslips(client, runId) {
   const { rows } = await client.query(
@@ -181,7 +182,10 @@ const PayrollRun = {
     }
   },
 
-  async transition(id, status, userId) {
+  // actor = { id, role } of the signed-in person. Who may take each step is decided by
+  // services/payrollRunRules.js, inside the same transaction that locks the run.
+  async transition(id, status, actor) {
+    const userId = actor?.id;
     const transitions = {
       Draft: { next: "Reviewed", actor: "reviewed_by" },
       Reviewed: { next: "Approved", actor: "approved_by" },
@@ -193,7 +197,7 @@ const PayrollRun = {
       await client.query("BEGIN");
       transactionOpen = true;
       const { rows: [run] } = await client.query(
-        "SELECT status FROM payroll_runs WHERE id = $1 FOR UPDATE",
+        "SELECT status, reviewed_by FROM payroll_runs WHERE id = $1 FOR UPDATE",
         [id]
       );
       if (!run) {
@@ -206,6 +210,12 @@ const PayrollRun = {
         await client.query("ROLLBACK");
         transactionOpen = false;
         return { kind: "invalid-transition", current: run.status };
+      }
+      const verdict = checkPayrollStep({ run, nextStatus: status, user: actor });
+      if (!verdict.allowed) {
+        await client.query("ROLLBACK");
+        transactionOpen = false;
+        return { kind: "not-allowed", code: verdict.code, message: verdict.message };
       }
       if (status === "Reviewed" || status === "Approved") {
         const { rows: [result] } = await client.query(

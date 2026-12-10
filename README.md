@@ -64,12 +64,18 @@ running by hand in the Supabase SQL editor on an older database.
 | Applicants (delete) | ✅ | ❌ | ❌ | ❌ | ❌ |
 | Job postings (view / manage) | ✅ / ✅ | ✅ / ❌ | ✅ / ❌ | ❌ | ❌ |
 | Payroll, payroll runs, payslips | ✅ | ❌ | ❌ | ✅ | ❌ |
+| Payroll run: review (Draft → Reviewed) | ✅ | ❌ | ❌ | ✅ | ❌ |
+| Payroll run: approve and mark paid | ✅ (see rule below) | ❌ | ❌ | ❌ | ❌ |
 | Own paid payslips | ❌ | own | own | ❌ | own |
 | Messages, department email (up to 5 attachments), notifications | ✅ | ✅ | ✅ | ✅ | ✅ |
 | Security audit log | ✅ | ❌ | ❌ | ❌ | ❌ |
 
 Roles are checked on the server for every request; identity always comes from the verified token,
 never from the request body.
+
+**Payroll run rule (four eyes).** A Payroll Officer or Admin reviews a run, only Admin Office approves or
+marks it paid, and the account that reviewed a run cannot also approve it. The normal screens and the AI
+assistant share one rule file (`backend/services/payrollRunRules.js`), so they cannot disagree.
 
 ## Pictures and files
 
@@ -102,9 +108,10 @@ Details, owner checklist and an honest list of limits: [`docs/security.md`](docs
   (4 wrong passwords → 15 minutes) and shared, database-backed rate limits.
 - Authenticator-app two-step sign-in with single-use recovery codes, required for Admin Office and
   Payroll Officers on a persistent database.
-- Sign-ins end at once when a password changes or an Admin resets two-step; deleted or demoted
-  accounts lose access on the next request.
-- Append-only audit log of sign-ins and of who viewed or changed people and payroll data
+- Sign-ins end at once when a password changes or an Admin resets two-step; deleted accounts
+  lose access, and demoted accounts lose their old powers, on the next request.
+- Append-only audit log of sign-ins and of who viewed or changed people and payroll data, including
+  refused attempts, job-posting changes and every change the AI assistant makes for a person
   (Admin-only page; the database refuses edits and deletes).
 - Strict security headers (CSP, frame, HSTS, no-sniff) and no source maps in production.
 - If `DATABASE_URL` is set but unreachable, a hosted deployment refuses requests (503) instead of
@@ -129,14 +136,15 @@ docs/security.md    Security notes and owner checklist
 
 ## Tests
 
-`npm test` runs two sets, 256 tests in all:
+`npm test` runs two sets, 269 tests in all:
 
-- **Server tests** (Node's test runner, 191 tests): unit tests plus end-to-end tests of the real Express
+- **Server tests** (Node's test runner, 201 tests): unit tests plus end-to-end tests of the real Express
   app over HTTP (sign-in, two-step login, lockout, session ending, audit trail, rate limits, every
-  role's BPO task list, announcement and email attachments, backup and restore). One test checks that
+  role's BPO task list, payroll run steps, hiring approval, audit entries for the AI assistant,
+  announcement and email attachments, backup and restore). One test checks that
   **every API route** rejects a request with no sign-in, and another checks the role table above
   against the real server for every role.
-- **Screen tests** (Vitest + Testing Library, 65 tests): the menu for each role, Main Board posting and
+- **Screen tests** (Vitest + Testing Library, 68 tests): the menu for each role, Main Board posting and
   file rules, My Tasks and Team Tasks (for every role), Department Email (compose, attachments,
   reading, starring), and the sign-in screen (human check, two-step code, recovery code, first-run
   password, and that demo accounts never appear in a production build). They render the real screens
@@ -148,8 +156,8 @@ Two more checks run in GitHub Actions on every push (see `.github/workflows/ci.y
   server (set `TEST_DATABASE_URL` to an empty database; it expects a fresh one each time). A second step
   runs the real backup and restore commands and compares every table of the copy with the original.
 - **Real browsers.** `npm run test:e2e` builds the site and drives it with Playwright in Chrome,
-  Firefox and Safari's engine (WebKit), on a desktop and on phone-sized screens (13 tests in each of
-  6 combinations): sign in as every role, work the task lists, open the main screens, email a file to
+  Firefox and Safari's engine (WebKit), on a desktop and on phone-sized screens (14 tests in each of
+  6 combinations): sign in as every role, work the task lists, review and approve a payroll run, open the main screens, email a file to
   another department and download it, and check that nothing sticks out past the edge of a phone.
   Locally run `npx playwright install` once first. The browser tests replace only the "I am human"
   puzzle with a stand-in (as the server tests do); everything else is the real code.

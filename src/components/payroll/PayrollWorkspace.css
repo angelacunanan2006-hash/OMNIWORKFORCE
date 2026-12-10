@@ -99,3 +99,15 @@
   .payroll-slip-heading > div { min-width: 0; }
   .own-payslip-card { padding: 18px 16px; }
 }
+
+.payroll-step-note {
+  margin: 0;
+  max-width: 280px;
+  line-height: 1.4;
+}
+
+@media (max-width: 520px) {
+  .payroll-step-note {
+    max-width: 100%;
+  }
+}

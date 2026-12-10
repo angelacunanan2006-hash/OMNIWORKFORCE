@@ -142,6 +142,45 @@ test.describe("signed in", () => {
     expect(payrollProblems).toEqual([]);
     await payrollContext.close();
   });
+
+  test("Payroll reviews a run and is told only Admin Office can approve it; Admin approves", async ({ browser, page }, testInfo) => {
+    const problems = watchForPageErrors(page);
+    // A far-away year that no other test or earlier run uses, so the new period is easy to find.
+    const year = 2050 + (Math.floor(Date.now() / 1000) % 900);
+    await signInAndWait(page, "payroll");
+    await openScreen(page, "ATS & Payroll Sync");
+    await page.getByRole("tab", { name: "Payslips" }).click();
+    await page.getByRole("button", { name: "+ Create Payroll Run" }).click();
+    await page.getByLabel("Period start").fill(`${year}-01-01`);
+    await page.getByLabel("Period end").fill(`${year}-01-15`);
+    await page.getByLabel("Payout date").fill(`${year}-01-20`);
+    await page.getByRole("button", { name: "Create Draft Run" }).click();
+
+    const reviewButton = page.getByRole("button", { name: "Mark Reviewed" });
+    await expect(reviewButton).toBeVisible();
+    await reviewButton.click();
+    // Reviewed by Payroll: the next step belongs to Admin Office, so no approve button, just the reason.
+    await expect(page.locator(".payroll-step-note")).toContainText("Only Admin Office can approve a payroll run.");
+    await expect(page.getByRole("button", { name: "Mark Approved" })).toHaveCount(0);
+    await waitForScreenToSettle(page);
+    await expectNoHorizontalOverflow(page, "payroll / run waiting for Admin Office");
+
+    const context = await browser.newContext({ ...testInfo.project.use });
+    const admin = await context.newPage();
+    const adminProblems = watchForPageErrors(admin);
+    await signInAndWait(admin, "admin");
+    await openScreen(admin, "ATS & Payroll Sync");
+    await admin.getByRole("tab", { name: "Payslips" }).click();
+    await admin.locator(".payroll-run-item", { hasText: String(year) }).click();
+    const approve = admin.getByRole("button", { name: "Mark Approved" });
+    await expect(approve).toBeVisible();
+    await approve.click();
+    await expect(admin.getByRole("button", { name: "Confirm Paid" })).toBeVisible();
+    await context.close();
+
+    expect(problems).toEqual([]);
+    expect(adminProblems).toEqual([]);
+  });
 });
 
 // Each role opens its main screens; nothing may throw, and every screen must fit the screen width.

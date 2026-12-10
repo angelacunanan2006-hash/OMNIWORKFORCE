@@ -77,6 +77,7 @@ export const chat = asyncHandler(async (req, res) => {
   try {
     const result = await runWorkforceAgent({
       user: req.user,
+      req,
       message,
       history,
       dashboardContext: safeContext,
@@ -124,6 +125,7 @@ export const chatStream = asyncHandler(async (req, res) => {
   try {
     await runWorkforceAgentStream({
       user: req.user,
+      req,
       message,
       history,
       dashboardContext: safeContext,

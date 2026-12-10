@@ -252,7 +252,12 @@ export default function PayrollWorkspace({ authHeader, showToast }) {
                   <StatusPill type={selectedStatus === "Approved" || selectedStatus === "Paid" ? "verified" : selectedStatus === "Reviewed" ? "interview" : "pending"}>{selectedStatus}</StatusPill>
                 </div>
                 <div className="payroll-run-total"><span>Total net pay</span><strong>{currency(totalNet)}</strong></div>
-                {NEXT_STATUS[selectedStatus] && <button className="btn-primary btn-small payroll-status-button" disabled={saving || !selectedRun.payslips.length || (hasNegativeNetPay && ["Reviewed", "Approved"].includes(NEXT_STATUS[selectedStatus]))} onClick={advanceRun}>{saving ? "Saving…" : NEXT_STATUS[selectedStatus] === "Paid" ? "Confirm Paid" : `Mark ${NEXT_STATUS[selectedStatus]}`}</button>}
+                {NEXT_STATUS[selectedStatus] && selectedRun.next_step?.allowed === false && (
+                  <p className="payroll-approval-note payroll-step-note" role="note">
+                    Next step: {selectedRun.next_step.status}. {selectedRun.next_step.reason}
+                  </p>
+                )}
+                {NEXT_STATUS[selectedStatus] && selectedRun.next_step?.allowed !== false && <button className="btn-primary btn-small payroll-status-button" disabled={saving || !selectedRun.payslips.length || (hasNegativeNetPay && ["Reviewed", "Approved"].includes(NEXT_STATUS[selectedStatus]))} onClick={advanceRun}>{saving ? "Saving…" : NEXT_STATUS[selectedStatus] === "Paid" ? "Confirm Paid" : `Mark ${NEXT_STATUS[selectedStatus]}`}</button>}
               </div>
               {hasNegativeNetPay && <div className="admin-notice admin-notice-error" role="alert">At least one payslip has deductions greater than gross pay. Correct the draft amounts before reviewing or approving this run.</div>}
               {selectedStatus !== "Draft" && <div className="payroll-lock-note">Payslip amounts are locked after the run leaves Draft.</div>}

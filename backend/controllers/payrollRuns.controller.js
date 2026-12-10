@@ -1,6 +1,7 @@
 import PayrollRun from "../models/PayrollRun.js";
 import { asyncHandler } from "../middleware/asyncHandler.js";
 import { normalizePayrollLines } from "../services/payroll-calculations.js";
+import { describeNextStep } from "../services/payrollRunRules.js";
 
 const validDate = (value) => {
   if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
@@ -30,7 +31,8 @@ export const getAll = asyncHandler(async (req, res) => {
 export const getOne = asyncHandler(async (req, res) => {
   const run = await PayrollRun.getById(req.params.id);
   if (!run) return res.status(404).json({ error: "Payroll run not found" });
-  res.json(run);
+  // Tells the screen whether THIS signed-in person may take the next step, and why not.
+  res.json({ ...run, next_step: describeNextStep(run, req.user) });
 });
 
 export const getMyPayslips = asyncHandler(async (req, res) => {
@@ -77,8 +79,9 @@ export const updatePayslipLines = asyncHandler(async (req, res) => {
 });
 
 export const updateStatus = asyncHandler(async (req, res) => {
-  const result = await PayrollRun.transition(req.params.id, req.body.status, req.user.id);
+  const result = await PayrollRun.transition(req.params.id, req.body.status, req.user);
   if (result.kind === "not-found") return res.status(404).json({ error: "Payroll run not found" });
+  if (result.kind === "not-allowed") return res.status(403).json({ error: result.message, code: result.code });
   if (result.kind === "invalid-transition") {
     return res.status(409).json({ error: `Cannot change payroll run from ${result.current} to ${req.body.status}` });
   }

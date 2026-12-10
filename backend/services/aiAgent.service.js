@@ -19,6 +19,7 @@ import HumanAgent, {
 import { ROLES, ALL_ROLES } from "../constants/roles.js";
 import { broadcast, emitToRoles, emitToUser } from "../sockets/index.js";
 import { notifyRole } from "./notify.js";
+import { recordAudit } from "./audit.js";
 import { computeWorkforceAnalytics } from "./analytics.service.js";
 
 const AGENT_MODEL = "gemini-4-hydrogen";
@@ -777,7 +778,7 @@ function getAllowedDeclarations(role) {
       {
         name: "advance_payroll_run_status",
         description:
-          "Advance a payroll run to its next stage: Draft → Reviewed (Payroll/Admin), Reviewed → Approved (Admin only), Approved → Paid (Admin only).",
+          "Advance a payroll run to its next stage: Draft → Reviewed (Payroll/Admin), Reviewed → Approved (Admin only, and not the account that reviewed it), Approved → Paid (Admin only).",
         parameters: {
           type: Type.OBJECT,
           properties: {
@@ -938,7 +939,53 @@ function getAllowedDeclarations(role) {
   return declarations;
 }
 
-export async function executeTool(name, args = {}, user) {
+// Every action the assistant takes that changes data is written to the same audit log as a person's
+// clicks, with the real signed-in user as the actor. Only the NAMES of the fields it was given are
+// kept (never their values), the same rule the normal screens follow.
+const AUDITED_TOOLS = {
+  create_job_posting: { entityType: "job_posting", idArg: "postingId" },
+  update_job_posting: { entityType: "job_posting", idArg: "postingId" },
+  create_applicant: { entityType: "applicant", idArg: "applicantId" },
+  update_applicant_stage: { entityType: "applicant", idArg: "applicantId" },
+  update_payroll_record: { entityType: "payroll_record", idArg: "recordId" },
+  create_payroll_run: { entityType: "payroll_run", idArg: "runId" },
+  advance_payroll_run_status: { entityType: "payroll_run", idArg: "runId" },
+  publish_announcement: { entityType: "post", idArg: "postId" },
+  delete_announcement: { entityType: "post", idArg: "postId" },
+  send_department_email: { entityType: "email" },
+  send_team_message: { entityType: "message" },
+  create_support_ticket: { entityType: "support_ticket", idArg: "ticketId" },
+  update_support_ticket: { entityType: "support_ticket", idArg: "ticketId" },
+  update_user_role: { entityType: "user", idArg: "userId" },
+};
+
+function createdRecordId(data) {
+  if (!data || typeof data !== "object") return null;
+  if (data.id != null) return data.id;
+  for (const value of Object.values(data)) {
+    if (value && typeof value === "object" && !Array.isArray(value) && value.id != null) return value.id;
+  }
+  return null;
+}
+
+export async function executeTool(name, args = {}, user, context = {}) {
+  const outcome = await runTool(name, args, user);
+  const audited = AUDITED_TOOLS[name];
+  if (audited || outcome?.mutated) {
+    const safeArgs = args && typeof args === "object" && !Array.isArray(args) ? args : {};
+    await recordAudit(context.req, {
+      action: `ai_agent.${name}`,
+      actor: user,
+      entityType: audited?.entityType || null,
+      entityId: (audited?.idArg && safeArgs[audited.idArg]) ?? createdRecordId(outcome?.data),
+      outcome: outcome?.mutated ? "success" : "failure",
+      details: { via: "ai_assistant", fields: Object.keys(safeArgs).slice(0, 20) },
+    });
+  }
+  return outcome;
+}
+
+async function runTool(name, args = {}, user) {
   switch (name) {
     case "get_workforce_overview": {
       const [postingsRes, postsRes, reactionsRes, inboxRes, notifRes] = await Promise.all([
@@ -1786,15 +1833,15 @@ export async function executeTool(name, args = {}, user) {
           data: { error: "runId and nextStatus ('Reviewed', 'Approved', or 'Paid') are required." },
         };
       }
-      if ((nextStatus === "Approved" || nextStatus === "Paid") && user.role !== ROLES.ADMIN) {
+      const result = await PayrollRun.transition(runId, nextStatus, user);
+      if (result.kind === "not-allowed") {
         return {
-          label: "Admin approval required",
-          summary: "Only Admin Office can approve or disburse payroll runs",
+          label: result.code === "same-person" ? "Different approver required" : "Admin approval required",
+          summary: result.message,
           mutated: false,
-          data: { error: `Only Admin Office can mark a payroll run as '${nextStatus}'.` },
+          data: { error: result.message },
         };
       }
-      const result = await PayrollRun.transition(runId, nextStatus, user.id);
       if (result.kind !== "updated") {
         return {
           label: "Transition blocked",
@@ -2357,7 +2404,7 @@ export async function executeTool(name, args = {}, user) {
   }
 }
 
-export async function runWorkforceAgent({ user, message, history = [], dashboardContext = "" }) {
+export async function runWorkforceAgent({ user, message, history = [], dashboardContext = "", req }) {
   const ai = getGeminiClient();
   const functionDeclarations = getAllowedDeclarations(user.role);
   const todayIso = new Date().toISOString().slice(0, 10);
@@ -2430,7 +2477,7 @@ export async function runWorkforceAgent({ user, message, history = [], dashboard
 
     const responseParts = [];
     for (const call of functionCalls) {
-      const outcome = await executeTool(call.name, call.args || {}, user);
+      const outcome = await executeTool(call.name, call.args || {}, user, { req });
       if (outcome.navTarget) navTarget = outcome.navTarget;
       executedActions.push({
         tool: call.name,
@@ -2701,6 +2748,7 @@ export async function runWorkforceAgentStream({
   dashboardContext = "",
   onEvent,
   signal,
+  req,
 }) {
   const ai = getGeminiClient();
   const functionDeclarations = getAllowedDeclarations(user.role);
@@ -2814,7 +2862,7 @@ export async function runWorkforceAgentStream({
         label: runningLabel,
       });
 
-      const outcome = await executeTool(call.name, call.args || {}, user);
+      const outcome = await executeTool(call.name, call.args || {}, user, { req });
       if (outcome.navTarget) navTarget = outcome.navTarget;
 
       const actionRecord = {

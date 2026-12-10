@@ -64,6 +64,8 @@ The page's JavaScript is always readable by anyone, so nothing secret may live i
 | A broken `DATABASE_URL` silently produced an empty in-memory database | Looks like data loss, and accounts reset | 503 on Vercel; `npm run db:check` tells you what is wrong |
 | A changed or reset password did not end the old sign-ins | A stolen session survived until it expired (8 hours) | Each account has a session number; tokens carry it; a password change/reset or an Admin MFA reset ends every older token at once (tested) |
 | Passwords only needed 8 characters, and `Password123` was allowed | Easy guessing | 10+ characters, common/keyboard-run/email-based passwords refused (`password-policy.js`, tested) |
+| One Payroll Officer could create, review, approve and pay the same payroll run alone through the normal API (the AI assistant already blocked this) | One person could move money without a second pair of eyes | One shared rule (`payrollRunRules.js`): Payroll or Admin reviews, only Admin approves or pays, and the reviewer cannot also approve; the API and the AI assistant both use it (tested over HTTP and through the assistant) |
+| Changes made through the AI assistant (role changes, payroll edits, payroll steps, deleting announcements) and job-posting changes were not in the audit log | The log could not say who made those changes | Every assistant write, and every job-posting change, is logged with the real signed-in user, including refused attempts; only field names are stored (tested) |
 | No automatic tests on GitHub | A broken change could reach the live site unnoticed | GitHub Actions runs type check, the full test suite, the build and a no-source-maps check on every push |
 | Nothing warned if the login-signing secret was missing or weak | A guessable secret lets anyone forge an Admin sign-in | The Admin analytics page shows the secret's strength (never the value) |
 | Announcement pictures were stored and sent inside the feed list, with limits that disagreed with Vercel's 4.5 MB body limit | Large posts failed on the live site and the feed got heavy | Pictures are shrunk in the browser, stored once, and served per picture to signed-in users; one shared 3 MB rule for announcements and email |
@@ -158,9 +160,12 @@ are refused (503) rather than allowed without the second step.
   preview can embed it; the Vercel deployment does not.
 - Socket.IO live updates do not run on Vercel functions (REST still works).
 - A strict CSP cannot stop every injection by itself; it is a second layer behind React's escaping.
-- Sign-ins are stateless tokens (default 8 hours). They end immediately when the account is deleted or
-  demoted, when its password is changed or reset, or when an Admin clears its two-step setup (each
-  account has a session number that is raised on those events). There is still no "sign out
+- Sign-ins are stateless tokens (default 8 hours). They end immediately when the account is deleted,
+  when its password is changed or reset, or when an Admin clears its two-step setup (each account has
+  a session number that is raised on those events). A role change takes effect on the next request
+  (the role is read from the database every time) but does not end the sign-in, so a person promoted
+  to Admin Office or Payroll Officers keeps working in their current session, without the two-step
+  check, until they sign in again (up to 8 hours). There is still no "sign out
   everywhere" button and no per-device list. The 5-minute window between the password step and the
   code step is not re-checked against a password change.
 - Passwords need 10+ characters and must not be a common password, a keyboard run, or contain the
