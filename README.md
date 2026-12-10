@@ -14,9 +14,10 @@ briefing. Runs on Vercel and in Google AI Studio.
 bun install            # or: npm install
 cp .env.example .env   # all values are optional locally
 npm run dev            # http://localhost:3000 (uses an in-memory database, resets on restart)
-npm test               # unit + integration tests
+npm test               # server tests + screen tests (npm run test:server / npm run test:ui)
 npm run lint           # type check
 npm run build          # production build into dist/
+npm run db:backup      # save the whole database to one file (see Backups below)
 ```
 
 Without `DATABASE_URL` the app uses a temporary in-memory database with demo data. Nothing you
@@ -86,6 +87,11 @@ the browser by `src/utils/attachmentRules.js`):
 - Downloads are always forced as attachments with `nosniff` and a sandboxing CSP, never shown inline.
 - Files are **not scanned for viruses.** Anyone who opens a file should still treat it with care.
 
+To show the feature without anyone sending a file first, each demo inbox (Admin, HR, Recruitment,
+Payroll, Agent/Employee) starts with one sample email that carries a small CSV. The paperclip appears
+in the list only on emails that really have a file; the **Attach files** button is inside **Compose
+Mail**. Set `SEED_DEMO_EMAILS=false` to turn the samples off.
+
 ## Security in short
 
 Details, owner checklist and an honest list of limits: [`docs/security.md`](docs/security.md).
@@ -109,18 +115,57 @@ Details, owner checklist and an honest list of limits: [`docs/security.md`](docs
 api/index.js        Vercel serverless entry (Express app)
 server.ts           Local / AI Studio server (adds Socket.IO live updates)
 backend/            routes → controllers → models, plus services/ (MFA, audit, rate limits, analytics,
-                    file attachment rules, BPO task rules)
+                    file attachment rules, BPO task rules, database backup and restore)
 backend/config/     schema, migrations, database connection, first-run seed policy
 src/                React app (components, hooks, utils)
-scripts/            check-database.mjs
+scripts/            check-database.mjs, backup-database.mjs, restore-database.mjs
 docs/security.md    Security notes and owner checklist
 .github/workflows/  CI: type check, tests, build, no-source-maps check
 ```
 
 ## Tests
 
-`npm test` runs the unit tests and end-to-end tests of the real Express app over HTTP (sign-in,
-two-step login, lockout, session ending, audit trail, rate limits, the BPO task queue, announcement
-and email attachments). One test checks that **every API route** rejects a request with no sign-in,
-and another checks the role table above against the real server for every role. Set `TEST_DATABASE_URL` to run
-the same tests against a real PostgreSQL. GitHub Actions runs everything on each push.
+`npm test` runs two sets, 246 tests in all:
+
+- **Server tests** (Node's test runner, 185 tests): unit tests plus end-to-end tests of the real Express
+  app over HTTP (sign-in, two-step login, lockout, session ending, audit trail, rate limits, the BPO
+  task queue, announcement and email attachments, backup and restore). One test checks that **every
+  API route** rejects a request with no sign-in, and another checks the role table above against the
+  real server for every role. Set `TEST_DATABASE_URL` to run the same tests against a real PostgreSQL.
+- **Screen tests** (Vitest + Testing Library, 61 tests): the menu for each role, Main Board posting and
+  file rules, My Tasks and Team Tasks, Department Email (compose, attachments, reading, starring),
+  and the sign-in screen (human check, two-step code, recovery code, first-run password, and that demo
+  accounts never appear in a production build). They render the real screens and click through them
+  the way a person would.
+
+GitHub Actions runs everything on each push. Accessibility was also checked by hand with axe-core
+(WCAG 2 A and AA) on 11 screens, including phone size: 0 problems. Phones were checked at 320, 360,
+375, 412 and 768 px wide in Chrome's engine; Firefox and Safari have not been tested.
+
+## Backups
+
+A free Supabase project has no backups you can restore, so the project can make its own:
+
+```bash
+BACKUP_PASSPHRASE="a long passphrase you will remember" npm run db:backup
+# -> backups/omniworkforce-backup-<time>.enc.json.gz   (owner-only file, ignored by git)
+
+# into a NEW, EMPTY database (point DATABASE_URL at it first):
+BACKUP_PASSPHRASE="..." npm run db:restore -- backups/<file> --yes
+```
+
+- The file holds every table (dates, JSON and pictures come back exactly as saved) and a checksum, so a
+  damaged file is refused instead of half-restored. With a passphrase it is encrypted (AES-256-GCM); do
+  that, because the file contains people's data, password hashes and attached files.
+- Restore only fills an **empty** database and never overwrites one that has data. It runs as one step,
+  so it either finishes completely or changes nothing, and it counts every table again afterwards.
+  Run it before the app first starts against the new database, otherwise the app adds its demo
+  accounts and restore refuses.
+- Take a backup before the defense and again whenever real data is added. Keep the file somewhere
+  private; never put it in the repository or a public place.
+
+## Speed
+
+The app loads each screen only when it is opened (the Payroll screens are 403 KB and are only fetched
+for people who open them). The first script a visitor downloads is 531 KB (168 KB compressed), down from
+1.16 MB, and the two largest pictures were compressed from 1.3 MB to 0.17 MB.

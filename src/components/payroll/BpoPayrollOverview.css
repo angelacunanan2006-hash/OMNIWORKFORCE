@@ -63,6 +63,15 @@
   padding: 6px 11px;
   border-radius: 8px;
   white-space: nowrap;
+  max-width: 100%;
+}
+
+/* On phones the long date range wraps onto a second line instead of running off the card. */
+@media (max-width: 520px) {
+  .bpo-cutoff-tag {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
 }
 
 .bpo-company-meta-grid {

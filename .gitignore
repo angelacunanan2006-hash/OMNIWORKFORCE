@@ -6,3 +6,6 @@ coverage/
 *.log
 .env*
 !.env.example
+
+# Database backups hold people's data and password hashes: never commit them.
+backups/

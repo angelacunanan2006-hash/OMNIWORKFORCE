@@ -169,7 +169,12 @@ are refused (503) rather than allowed without the second step.
 - The built-in puzzle (used when Turnstile is not configured) remembers used answers inside each
   server instance, so one solved puzzle could be reused across instances until it expires (15 minutes).
   The login limits, the per-account lockout and the Firewall rule still apply to every attempt.
-- Backups: a free Supabase project has no restorable backups. Export your data regularly, or use a
-  paid plan, before storing real payroll data.
+- Backups: a free Supabase project has no restorable backups. `npm run db:backup` saves every table to
+  one compressed file with a checksum; set `BACKUP_PASSPHRASE` (12+ characters) to encrypt it with
+  AES-256-GCM, because it holds password hashes, two-step secrets (themselves encrypted) and attached
+  files. The file is written owner-only and `backups/` is ignored by git. `npm run db:restore` only
+  fills an empty database, in one transaction, and never overwrites or deletes. Keep backups off the
+  repository and off public places, take one before real payroll is stored, and consider a paid plan
+  with point-in-time recovery for production.
 - Use a **different** `JWT_SECRET` for Preview deployments than for Production (or set it for
   Production only), so a test deployment's sign-in can never be accepted by the live site.

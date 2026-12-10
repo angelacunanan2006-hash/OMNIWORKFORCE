@@ -691,3 +691,18 @@
     grid-column: 1 / -1;
   }
 }
+
+/* Phones: give the folder name its own line so the search box does not squeeze it to "I…". */
+@media (max-width: 520px) {
+  .gmail-toolbar {
+    padding: 12px 14px;
+  }
+
+  .gmail-toolbar-left {
+    flex-basis: 100%;
+  }
+
+  .gmail-search-wrap {
+    width: 100%;
+  }
+}

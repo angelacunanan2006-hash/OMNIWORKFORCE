@@ -240,3 +240,36 @@
     font-size: 0.76rem;
   }
 }
+
+/* Very small phones (360 px and under): let the name give way before the buttons are pushed off screen. */
+@media (max-width: 400px) {
+  .top-navbar {
+    padding: 0 10px;
+    gap: 6px;
+  }
+
+  .brand-cluster {
+    flex-shrink: 1;
+    min-width: 0;
+  }
+
+  .brand-home-btn {
+    min-width: 0;
+    gap: 8px;
+  }
+
+  .brand-title {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    font-size: 0.86rem;
+  }
+
+  .header-actions {
+    gap: 4px;
+  }
+
+  .logout-btn {
+    padding: 0 8px;
+  }
+}

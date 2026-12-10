@@ -22,8 +22,9 @@
 .task-assign-form .admin-notice-error { margin: 12px 0 0; padding: 10px 12px; }
 
 .task-toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin: 0 0 14px; }
-.task-filter-tabs { display: inline-flex; gap: 4px; padding: 4px; border-radius: 10px; background: #f1f5f9; }
-.task-filter-tab { border: 0; border-radius: 7px; background: transparent; color: var(--text-muted); padding: 7px 14px; font: inherit; font-size: 0.8rem; font-weight: 600; cursor: pointer; }
+.task-filter-tabs { display: inline-flex; gap: 4px; padding: 4px; border-radius: 10px; background: #f1f5f9; max-width: 100%; }
+.task-filter-tab { border: 0; border-radius: 7px; background: transparent; color: var(--text-muted); padding: 7px 14px; font: inherit; font-size: 0.8rem; font-weight: 600; cursor: pointer; min-width: 0; }
+@media (max-width: 400px) { .task-filter-tab { padding: 7px 8px; } }
 .task-filter-tab:hover { color: var(--text-main); }
 .task-filter-tab.active { background: #ffffff; color: var(--primary); box-shadow: 0 1px 2px rgba(15, 23, 42, 0.08); }
 .task-filter-tab:focus-visible { outline: 2px solid var(--primary); outline-offset: 1px; }

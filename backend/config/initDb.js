@@ -8,17 +8,23 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 // Now reads supabase-schema.sql (Postgres) instead of the old schema.sql
 // (SQLite) — the SQLite one is no longer used by any code, kept only as
 // a historical reference of the pre-migration schema.
-export async function initDb() {
+// Creates every table (and upgrades older ones) on whatever connection it is given. Start-up uses the
+// shared database; the restore test uses a second, empty one.
+export async function applySchema(queryable = db) {
   const schema = fs.readFileSync(path.join(__dirname, "supabase-schema.sql"), "utf8");
   // pg's .query() can run a whole multi-statement SQL string in one call,
   // same as better-sqlite3's .exec() did — no per-statement looping needed.
-  await db.query(schema);
+  await queryable.query(schema);
   // Idempotently upgrade existing persisted databases
-  await db.query(`
+  await queryable.query(`
     ALTER TABLE reactions DROP CONSTRAINT IF EXISTS reactions_type_check;
     ALTER TABLE reactions ADD CONSTRAINT reactions_type_check
       CHECK (type IN ('like', 'love', 'celebrate', 'insightful', 'support', 'fire'));
     ALTER TABLE emails ADD COLUMN IF NOT EXISTS attachments JSONB NOT NULL DEFAULT '[]'::jsonb;
   `);
+}
+
+export async function initDb() {
+  await applySchema(db);
   console.log("Database tables ready.");
 }

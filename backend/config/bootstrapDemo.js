@@ -5,6 +5,7 @@ import bcrypt from "bcryptjs";
 import db, { ensureDatabaseReady } from "./db.js";
 import { initDb } from "./initDb.js";
 import { ROLES } from "../constants/roles.js";
+import { seedDemoAttachmentEmails } from "../services/emailSeed.js";
 import { seedDemoAgentTasks } from "../services/agentTaskSeed.js";
 import { allowDemoPasswords, isHostedDeployment, pickSeedPassword, usableEnvPassword } from "./seed-policy.js";
 
@@ -34,6 +35,13 @@ function demoEmployeeEmails() {
   return loadDemoAccounts()
     .filter((account) => account.role === ROLES.EMPLOYEE)
     .map((account) => account.email);
+}
+
+// The sample emails with attached files go only to the seeded demo accounts, and can be switched
+// off with SEED_DEMO_EMAILS=false.
+function demoAccountEmails() {
+  if (String(process.env.SEED_DEMO_EMAILS || "").toLowerCase() === "false") return [];
+  return loadDemoAccounts().map((account) => account.email);
 }
 
 function readEnvInitialPassword(envValue) {
@@ -74,6 +82,13 @@ export async function bootstrapDatabase() {
       if (added) console.log(`Added ${added} sample BPO work-queue tasks for the demo agent account.`);
     } catch (err) {
       console.warn("Could not add sample work-queue tasks:", err?.message || err);
+    }
+    // Same for the sample emails that carry an attached file.
+    try {
+      const added = await seedDemoAttachmentEmails(db, demoAccountEmails());
+      if (added) console.log(`Added ${added} sample emails with attached files for the demo accounts.`);
+    } catch (err) {
+      console.warn("Could not add sample emails with attachments:", err?.message || err);
     }
     return;
   }
@@ -1032,6 +1047,7 @@ export async function bootstrapDatabase() {
     );
 
     await seedDemoAgentTasks(client, demoEmployeeEmails());
+    await seedDemoAttachmentEmails(client, demoAccountEmails());
 
     await client.query("COMMIT");
     console.log("Embedded PostgreSQL database initialized and seeded with OmniWorkforce demo data.");

@@ -33,7 +33,7 @@ jobs:
       - name: Type check
         run: bun run lint
 
-      - name: Tests (security, sign-in, audit log, analytics)
+      - name: Tests (server, security, sign-in, audit log, analytics, and every main screen)
         run: bun run test
 
       - name: Production build
