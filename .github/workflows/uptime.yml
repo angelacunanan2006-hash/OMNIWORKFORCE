@@ -1,0 +1,37 @@
+# Checks the live site every 30 minutes and fails (so GitHub sends a failure notification) if the
+# page does not load, the server does not answer, or the server cannot reach its database.
+#
+# Nothing to set up: it uses the public address below. To watch a different address, add a repository
+# VARIABLE (not a secret) named SITE_URL under Settings -> Secrets and variables -> Actions -> Variables.
+#
+# Honest limits: GitHub runs scheduled jobs on a best-effort basis (they can start several minutes
+# late), and switches them off after 60 days with no repository activity. Failure e-mails go to the
+# person who last edited this schedule, per their GitHub notification settings. For a service that
+# needs second-by-second watching, use a dedicated uptime service as well.
+name: Uptime check
+
+on:
+  schedule:
+    - cron: "11,41 * * * *"
+  workflow_dispatch: # also lets you press "Run workflow" yourself
+
+permissions:
+  contents: read
+
+concurrency:
+  group: uptime-check
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Check page, server and database
+        env:
+          SITE_URL: ${{ vars.SITE_URL || 'https://omniworkforce.vercel.app' }}
+        run: node scripts/check-site.mjs

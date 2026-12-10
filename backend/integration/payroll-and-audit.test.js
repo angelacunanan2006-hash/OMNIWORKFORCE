@@ -31,7 +31,10 @@ else delete process.env.DATABASE_URL;
 
 const app = (await import("../../api/index.js")).default;
 const db = (await import("../config/db.js")).default;
-const { executeTool } = await import("../services/aiAgent.service.js");
+const { executeTool: runAssistantTool } = await import("../services/aiAgent.service.js");
+// These tests are about what each ROLE may do through the assistant, so they act as if the person had
+// already pressed Confirm. The approval step itself is tested in ai-approval.test.js.
+const executeTool = (name, args, user) => runAssistantTool(name, args, user, { approved: true });
 const { ROLES } = await import("../constants/roles.js");
 const { checkPayrollStep, describeNextStep } = await import("../services/payrollRunRules.js");
 

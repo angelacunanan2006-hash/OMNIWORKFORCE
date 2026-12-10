@@ -1,0 +1,91 @@
+.ai-approval-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 8px 0 4px;
+  padding: 10px 12px;
+  border: 1px solid var(--border-color, rgba(128, 128, 128, 0.35));
+  border-left: 4px solid #d97706;
+  border-radius: 10px;
+  background: var(--card-bg, rgba(217, 119, 6, 0.06));
+  font-size: 0.82rem;
+  color: var(--text-main);
+}
+
+.ai-approval-card.is-done {
+  border-left-color: #16a34a;
+}
+
+.ai-approval-card.is-cancelled,
+.ai-approval-card.is-expired,
+.ai-approval-card.is-used {
+  border-left-color: #6b7280;
+}
+
+.ai-approval-card.is-failed,
+.ai-approval-card.is-error {
+  border-left-color: #dc2626;
+}
+
+.ai-approval-kicker {
+  margin: 0;
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  color: #b45309;
+}
+
+.ai-approval-summary {
+  margin: 0;
+  font-weight: 600;
+  line-height: 1.35;
+}
+
+.ai-approval-lines {
+  margin: 0;
+  padding-left: 18px;
+  color: var(--text-muted);
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.ai-approval-buttons {
+  display: flex;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.ai-approval-buttons button {
+  min-height: 36px;
+  padding: 6px 16px;
+  border-radius: 8px;
+  border: 1px solid transparent;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.ai-approval-confirm {
+  background: var(--primary, #2563eb);
+  color: #fff;
+}
+
+.ai-approval-cancel {
+  background: transparent;
+  border-color: var(--border-color, rgba(128, 128, 128, 0.5)) !important;
+  color: var(--text-main);
+}
+
+.ai-approval-buttons button:disabled {
+  opacity: 0.6;
+  cursor: progress;
+}
+
+.ai-approval-result {
+  margin: 0;
+  font-weight: 600;
+}
+
+.ai-approval-result.is-problem {
+  color: #b91c1c;
+}

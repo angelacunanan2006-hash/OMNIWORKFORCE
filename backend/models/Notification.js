@@ -1,12 +1,17 @@
 import db from "../config/db.js";
 
 const Notification = {
-  async getByUser(userId) {
+  async getByUser(userId, { limit = null, offset = 0 } = {}) {
     const { rows } = await db.query(
-      "SELECT * FROM notifications WHERE user_id = $1 ORDER BY created_at DESC",
-      [userId]
+      "SELECT * FROM notifications WHERE user_id = $1 ORDER BY created_at DESC, id DESC LIMIT $2::bigint OFFSET $3::bigint",
+      [userId, limit, offset]
     );
     return rows;
+  },
+
+  async countForUser(userId) {
+    const { rows } = await db.query("SELECT COUNT(*)::int AS n FROM notifications WHERE user_id = $1", [userId]);
+    return rows[0].n;
   },
 
   async create({ user_id, title, description }) {
@@ -41,7 +46,8 @@ const Notification = {
 
   async markAllRead(userId) {
     await db.query("UPDATE notifications SET is_read = true WHERE user_id = $1", [userId]);
-    return this.getByUser(userId);
+    // The newest page only, the same size the list itself uses.
+    return this.getByUser(userId, { limit: 100 });
   },
 
   async remove(id, userId) {

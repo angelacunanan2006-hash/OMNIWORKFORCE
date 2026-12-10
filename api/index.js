@@ -19,14 +19,23 @@ import aiAgentRoutes from "../backend/routes/aiAgent.routes.js";
 import humanAgentRoutes from "../backend/routes/humanAgent.routes.js";
 import analyticsRoutes from "../backend/routes/analytics.routes.js";
 import auditRoutes from "../backend/routes/audit.routes.js";
+import privacyRoutes from "../backend/routes/privacy.routes.js";
 import { AdaptiveRateLimitStore } from "../backend/services/pg-rate-limit-store.js";
 import { bootstrapDatabase } from "../backend/config/bootstrapDemo.js";
 import { createCorsOptionsDelegate } from "../backend/config/cors.js";
+import { isProduction, startupWarnings } from "../backend/services/startup-checks.js";
+import { describeRequestError, logEvent, requestId, slowRequestLog } from "../backend/services/logger.js";
+import { currentSchemaVersion } from "../backend/config/schemaVersion.js";
+import db from "../backend/config/db.js";
 
 if (!process.env.JWT_SECRET || !process.env.JWT_SECRET.trim()) {
   process.env.JWT_SECRET = crypto.randomBytes(32).toString("hex");
   // Remember that this secret is random per process, so MFA refuses to encrypt with it.
   process.env.JWT_SECRET_EPHEMERAL = "1";
+}
+
+if (isProduction()) {
+  for (const warning of startupWarnings()) console.warn(`[startup] ${warning}`);
 }
 
 let dbReadyPromise = null;
@@ -43,6 +52,8 @@ function ensureDatabaseReady() {
 const app = express();
 app.disable("x-powered-by");
 app.set("trust proxy", 1);
+app.use(requestId);
+app.use(slowRequestLog());
 
 // The Vercel API only ever returns JSON, so it can use the strictest settings:
 // no framing, no scripts, no sub-resources. (server.ts keeps the looser AI Studio
@@ -135,6 +146,18 @@ const apiLimiter = rateLimit({
 });
 app.use("/api", apiLimiter);
 
+// Readiness: "the server is up" (/api/health) is not the same as "the server can reach its database".
+// This one asks the database a trivial question and says which schema version it is on. It reveals
+// no connection details; an unreachable database gets the normal 503 from the step above.
+app.get("/api/ready", async (_req, res, next) => {
+  try {
+    await db.query("SELECT 1");
+    res.json({ status: "ready", database: "ok", schemaVersion: await currentSchemaVersion(db) });
+  } catch (err) {
+    next(err);
+  }
+});
+
 const aiAgentLimiter = rateLimit({
   store: new AdaptiveRateLimitStore("aiAgentLimiter"),
   passOnStoreError: true,
@@ -159,13 +182,14 @@ app.use("/api/agent-tasks", agentTasksRoutes);
 app.use("/api/analytics", aiAgentLimiter, analyticsRoutes);
 app.use("/api/payroll-runs", payrollRunsRoutes);
 app.use("/api/audit-logs", auditRoutes);
+app.use("/api/privacy", privacyRoutes);
 
-app.use((err, _req, res, _next) => {
+app.use((err, req, res, _next) => {
   if (err?.type === "entity.too.large" || err?.status === 413) {
     return res.status(413).json({ error: "That upload is too large. Files and pictures in one message can total 3 MB." });
   }
   if (err?.dbUnavailable) {
-    console.error(err.message);
+    logEvent("error", "database.unavailable", describeRequestError(req, err, 503));
     return res.status(503).json({ error: "The database is temporarily unavailable. Please try again shortly." });
   }
   if (err?.code === "22P02") {
@@ -177,8 +201,9 @@ app.use((err, _req, res, _next) => {
   if (err?.status && err.status >= 400 && err.status < 500) {
     return res.status(err.status).json({ error: err.message });
   }
-  console.error(err);
-  return res.status(500).json({ error: "Internal server error" });
+  // The person sees a short reference they can quote; the log line with the same id has the detail.
+  logEvent("error", "request.failed", describeRequestError(req, err, 500));
+  return res.status(500).json({ error: "Internal server error", requestId: req.id });
 });
 
 export default app;

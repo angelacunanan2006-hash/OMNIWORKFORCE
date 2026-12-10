@@ -1,8 +1,12 @@
 import PayrollRecord from "../models/PayrollRecord.js";
 import { asyncHandler } from "../middleware/asyncHandler.js";
+import { LIST_LIMITS, parsePaging, setPageHeaders } from "../services/listLimit.js";
 
 export const getAll = asyncHandler(async (req, res) => {
-  res.json(await PayrollRecord.getAll());
+  const { limit, offset } = parsePaging(req.query, LIST_LIMITS.payrollRecords);
+  const [rows, total] = await Promise.all([PayrollRecord.getAll({ limit, offset }), PayrollRecord.count()]);
+  setPageHeaders(res, { total, limit, offset, returned: rows.length });
+  res.json(rows);
 });
 
 export const getOne = asyncHandler(async (req, res) => {

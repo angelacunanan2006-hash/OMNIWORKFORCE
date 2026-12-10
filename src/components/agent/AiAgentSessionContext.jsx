@@ -18,14 +18,35 @@ function loadSavedMessages(storageKey) {
     return parsed
       .filter((msg) => msg && typeof msg.id === "string" && (msg.role === "user" || msg.role === "agent"))
       .slice(-40)
-      .map((msg) =>
-        msg.status === "streaming"
-          ? { ...msg, status: msg.text ? "stopped" : "error", livePhase: "" }
-          : msg
-      );
+      .map((msg) => {
+        const settled =
+          msg.status === "streaming"
+            ? { ...msg, status: msg.text ? "stopped" : "error", livePhase: "" }
+            : msg;
+        if (!Array.isArray(settled.actions)) return settled;
+        return {
+          ...settled,
+          actions: settled.actions.map((act) =>
+            act?.approval?.state === "working" ? { ...act, approval: { ...act.approval, state: "pending" } } : act
+          ),
+        };
+      });
   } catch {
     return [];
   }
+}
+
+function toApproval(pending, previous) {
+  if (!pending || typeof pending !== "object" || !pending.id) return undefined;
+  // Keep what the person already did if the final "done" event repeats this card.
+  if (previous?.id === pending.id && previous.state !== "pending") return previous;
+  return {
+    id: pending.id,
+    summary: pending.summary || "",
+    lines: Array.isArray(pending.lines) ? pending.lines : [],
+    expiresAt: pending.expiresAt || null,
+    state: "pending",
+  };
 }
 
 function formatNow() {
@@ -180,6 +201,9 @@ export function AiAgentSessionProvider({
         );
       };
 
+      const findApproval = (approvalId) =>
+        messagesRef.current.flatMap((m) => m.actions || []).find((x) => x.approval?.id === approvalId)?.approval;
+
       const applyEvent = (eventType, payload) => {
         if (!payload || typeof payload !== "object") return;
 
@@ -221,6 +245,7 @@ export function AiAgentSessionProvider({
               summary: payload.summary || "",
               mutated: Boolean(payload.mutated),
               state: "done",
+              approval: toApproval(payload.pendingApproval, list[idx]?.approval),
             };
             const nextActions =
               idx >= 0
@@ -254,6 +279,7 @@ export function AiAgentSessionProvider({
                 summary: a.summary || "",
                 mutated: Boolean(a.mutated),
                 state: "done",
+                approval: toApproval(a.pendingApproval, a.pendingApproval?.id ? findApproval(a.pendingApproval.id) : undefined),
               }))
             : undefined;
           const followUps = Array.isArray(payload.followUps) ? payload.followUps : [];
@@ -424,6 +450,59 @@ export function AiAgentSessionProvider({
     [sendMessage]
   );
 
+  // Confirm / Cancel on an approval card. Only the card's id is sent; the server holds the details.
+  const decideApproval = useCallback(
+    async (approvalId, decision) => {
+      const setCard = (patch) =>
+        setMessages((prev) =>
+          prev.map((msg) =>
+            Array.isArray(msg.actions) && msg.actions.some((act) => act.approval?.id === approvalId)
+              ? {
+                  ...msg,
+                  actions: msg.actions.map((act) =>
+                    act.approval?.id === approvalId ? { ...act, approval: { ...act.approval, ...patch } } : act
+                  ),
+                }
+              : msg
+          )
+        );
+
+      setCard({ state: "working" });
+      try {
+        const response = await fetch("/api/ai-agent/approve", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", ...(authHeader || {}) },
+          body: JSON.stringify({ approvalId, decision }),
+        });
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok) {
+          const state = data?.code === "expired" ? "expired" : data?.code === "already-used" || data?.code === "not-found" ? "used" : "error";
+          setCard({ state, resultSummary: data?.error || "" });
+          return false;
+        }
+        if (data.status === "declined") {
+          setCard({ state: "cancelled" });
+          return true;
+        }
+        setCard({
+          state: data.status === "done" ? "done" : "failed",
+          resultLabel: data.label || "",
+          resultSummary: data.summary || "",
+        });
+        if (data.navTarget) onNavigate?.(data.navTarget);
+        if (data.mutated) {
+          showToast?.(data.label || "Done");
+          onAgentMutated?.([{ tool: "approved_action", label: data.label, summary: data.summary, mutated: true }]);
+        }
+        return true;
+      } catch {
+        setCard({ state: "error", resultSummary: "Could not reach the server. Nothing was changed. Try again." });
+        return false;
+      }
+    },
+    [authHeader, onNavigate, onAgentMutated, showToast]
+  );
+
   const value = useMemo(
     () => ({
       messages,
@@ -434,8 +513,9 @@ export function AiAgentSessionProvider({
       stopStreaming,
       retryMessage,
       clearSession,
+      decideApproval,
     }),
-    [messages, streaming, error, sendMessage, stopStreaming, retryMessage, clearSession]
+    [messages, streaming, error, sendMessage, stopStreaming, retryMessage, clearSession, decideApproval]
   );
 
   return (

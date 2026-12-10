@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 
 const API_BASE = "/api";
 
-export async function adminApiRequest(path, authHeader, options = {}) {
+export async function adminApiRequest(path, authHeader, options = {}, onResponse) {
   const response = await fetch(`${API_BASE}${path}`, {
     ...options,
     headers: {
@@ -12,6 +12,7 @@ export async function adminApiRequest(path, authHeader, options = {}) {
     },
   });
 
+  onResponse?.(response);
   const data = response.status === 204 ? null : await response.json().catch(() => null);
   if (!response.ok) {
     const fallback =
@@ -29,14 +30,21 @@ export function useAdminRows(path, authHeader) {
   const [rows, setRows] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  // How many rows exist in total, when the server sent only the newest page of a long list.
+  const [total, setTotal] = useState(null);
 
   const reload = useCallback(async () => {
     setLoading(true);
     setError("");
     try {
-      const data = await adminApiRequest(path, authHeader);
+      let reportedTotal = null;
+      const data = await adminApiRequest(path, authHeader, {}, (response) => {
+        const header = Number(response.headers?.get?.("X-Total-Count"));
+        reportedTotal = Number.isFinite(header) && header >= 0 ? header : null;
+      });
       if (!Array.isArray(data)) throw new Error("The server returned an unexpected response.");
       setRows(data);
+      setTotal(reportedTotal);
     } catch (requestError) {
       setError(requestError.message || "Could not load data.");
     } finally {
@@ -48,5 +56,5 @@ export function useAdminRows(path, authHeader) {
     reload();
   }, [reload]);
 
-  return { rows, setRows, loading, error, reload };
+  return { rows, setRows, loading, error, reload, total };
 }

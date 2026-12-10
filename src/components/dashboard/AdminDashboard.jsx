@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { adminApiRequest, useAdminRows } from "../../hooks/useAdminRows";
+import ListLimitNote from "../shared/ListLimitNote";
 import { ROLES } from "../../constants/roles";
 import Icon from "../shared/Icon";
 import HumanAvatar from "../shared/HumanAvatar";
@@ -375,6 +376,8 @@ export default function AdminDashboard({ authHeader, showToast, role = ROLES.ADM
       )}
 
       {error && <div className="admin-notice admin-notice-error" role="alert">{error}</div>}
+      <ListLimitNote shown={applicants.rows.length} total={applicants.total} noun="applicants" />
+      <ListLimitNote shown={payroll.rows.length} total={payroll.total} noun="payroll records" />
       {postingError && <div className="admin-notice admin-notice-error" role="alert">{postingError}</div>}
 
       <section className="dash-card admin-dashboard-card">

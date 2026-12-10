@@ -50,6 +50,7 @@ const routerFiles = {
   "/api/analytics": "analytics",
   "/api/payroll-runs": "payrollRuns",
   "/api/audit-logs": "audit",
+  "/api/privacy": "privacy",
 };
 
 // The only routes that may be called without being signed in: the sign-in steps themselves.
@@ -134,6 +135,8 @@ const MATRIX = [
   ["PATCH", "/api/users/999999/password", {}, [ADMIN]],
   ["DELETE", "/api/users/999999/mfa", undefined, [ADMIN]],
   ["GET", "/api/audit-logs", undefined, [ADMIN]],
+  ["POST", "/api/privacy/export", {}, [ADMIN]],
+  ["POST", "/api/privacy/erase", {}, [ADMIN]],
   ["GET", "/api/payroll", undefined, [ADMIN, PAYROLL]],
   ["GET", "/api/payroll-runs", undefined, [ADMIN, PAYROLL]],
   ["POST", "/api/payroll-runs", {}, [ADMIN, PAYROLL]],

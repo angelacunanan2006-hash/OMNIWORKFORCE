@@ -16,6 +16,7 @@ import {
   MIN_PASSWORD_LENGTH,
 } from "../services/password-reset.js";
 import { sendPasswordResetEmail } from "../services/password-reset-email.js";
+import { mailStatus } from "../services/mail-config.js";
 import { ALL_ROLES, ROLES } from "../constants/roles.js";
 import { isPublicSetupClaimAllowed } from "../config/seed-policy.js";
 import { recordAudit } from "../services/audit.js";
@@ -382,6 +383,21 @@ export const requestPasswordReset = asyncHandler(async (req, res) => {
   };
   if (!email) return res.json(genericResponse);
 
+  // If the server cannot send email at all, say so (the same answer for every address, so it does
+  // not reveal which accounts exist) instead of promising a link that will never arrive.
+  if (!mailStatus().configured) {
+    await recordAudit(req, {
+      action: "auth.password_reset.unavailable",
+      outcome: "failure",
+      actor: { id: null, email: email.slice(0, 254), role: null },
+    });
+    return res.status(503).json({
+      code: "mail-not-configured",
+      error:
+        "Password reset by email is not available on this system yet. Please ask an Admin Office account to set a new password for you.",
+    });
+  }
+
   const reset = createPasswordResetToken();
   const user = await User.createPasswordResetToken(email, reset.tokenHash, reset.expiresAt);
   await recordAudit(req, {
@@ -391,18 +407,19 @@ export const requestPasswordReset = asyncHandler(async (req, res) => {
   });
   if (!user) return res.json(genericResponse);
 
-  const baseUrl = process.env.PASSWORD_RESET_URL;
-  if (!baseUrl) {
-    console.error("Password reset email failed: PASSWORD_RESET_URL is not configured.");
-    return res.json(genericResponse);
-  }
-
+  // Wait for the mail server before answering: on serverless hosting the function can be frozen the
+  // moment the reply is sent, which would cut an unawaited send off. A failure is logged and audited
+  // but the person still gets the same neutral answer, so nothing reveals whether the account exists.
   try {
-    const resetUrl = createPasswordResetUrl(baseUrl, reset.token);
-    sendPasswordResetEmail({ recipient: user.email, resetUrl })
-      .catch((error) => console.error("Password reset email delivery failed:", error));
+    const resetUrl = createPasswordResetUrl(process.env.PASSWORD_RESET_URL, reset.token);
+    await sendPasswordResetEmail({ recipient: user.email, resetUrl });
   } catch (error) {
-    console.error("Password reset email setup failed:", error);
+    console.error("Password reset email delivery failed:", error?.message || error);
+    await recordAudit(req, {
+      action: "auth.password_reset.email_failed",
+      outcome: "failure",
+      actor: { id: user.id, email: user.email, role: null },
+    });
   }
 
   res.json(genericResponse);

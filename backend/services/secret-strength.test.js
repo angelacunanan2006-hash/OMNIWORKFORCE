@@ -28,3 +28,15 @@ test("the assessment never contains the secret or any variable name", () => {
   assert.equal(dump.includes(strong), false);
   assert.equal(/JWT_SECRET|MFA_ENCRYPTION_KEY/.test(dump), false);
 });
+
+test("the authenticator key is only 'separate' when it is long, random and its own value", async () => {
+  const { assessMfaKey } = await import("./secret-strength.js");
+  assert.equal(assessMfaKey({ MFA_ENCRYPTION_KEY: strong.split("").reverse().join("") }).level, "ok");
+  for (const env of [{}, { MFA_ENCRYPTION_KEY: "short" }, { MFA_ENCRYPTION_KEY: "CHANGE_ME_please_use_a_long_value_now" }, { MFA_ENCRYPTION_KEY: "a".repeat(40) }]) {
+    const r = assessMfaKey(env);
+    assert.equal(r.level, "warn", JSON.stringify(env));
+    assert.equal(r.status, "Shared with login secret");
+  }
+  const dump = JSON.stringify([assessMfaKey({ MFA_ENCRYPTION_KEY: strong }), assessMfaKey({})]);
+  assert.equal(dump.includes(strong) || /MFA_ENCRYPTION_KEY|JWT_SECRET/.test(dump), false);
+});

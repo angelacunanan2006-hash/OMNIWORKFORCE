@@ -16,7 +16,7 @@ async function getPayslips(client, runId) {
 }
 
 const PayrollRun = {
-  async getAll() {
+  async getAll({ limit = null, offset = 0 } = {}) {
     const { rows } = await db.query(
       `SELECT payroll_runs.*,
          COUNT(payslips.id)::int AS employee_count,
@@ -24,9 +24,16 @@ const PayrollRun = {
        FROM payroll_runs
        LEFT JOIN payslips ON payslips.payroll_run_id = payroll_runs.id
        GROUP BY payroll_runs.id
-       ORDER BY payroll_runs.period_start DESC, payroll_runs.id DESC`
+       ORDER BY payroll_runs.period_start DESC, payroll_runs.id DESC
+       LIMIT $1::bigint OFFSET $2::bigint`,
+      [limit, offset]
     );
     return rows;
+  },
+
+  async count() {
+    const { rows } = await db.query("SELECT COUNT(*)::int AS n FROM payroll_runs");
+    return rows[0].n;
   },
 
   async getById(id) {

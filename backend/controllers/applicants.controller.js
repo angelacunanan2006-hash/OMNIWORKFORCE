@@ -2,12 +2,16 @@ import Applicant from "../models/Applicant.js";
 import { asyncHandler } from "../middleware/asyncHandler.js";
 import { notifyRole, notifyUser } from "../services/notify.js";
 import { ROLES } from "../constants/roles.js";
+import { LIST_LIMITS, parsePaging, setPageHeaders } from "../services/listLimit.js";
 
 const ADMIN_ONLY_HIRE_STAGE = /hired|onboard|verified\s*by\s*admin/i;
 const APPROVAL_REQUEST_STAGE = "Pending Admin Hiring Approval";
 
 export const getAll = asyncHandler(async (req, res) => {
-  res.json(await Applicant.getAll());
+  const { limit, offset } = parsePaging(req.query, LIST_LIMITS.applicants);
+  const [rows, total] = await Promise.all([Applicant.getAll({ limit, offset }), Applicant.count()]);
+  setPageHeaders(res, { total, limit, offset, returned: rows.length });
+  res.json(rows);
 });
 
 export const getOne = asyncHandler(async (req, res) => {

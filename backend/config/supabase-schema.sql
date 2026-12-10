@@ -381,3 +381,30 @@ CREATE TABLE IF NOT EXISTS post_attachments (
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 CREATE INDEX IF NOT EXISTS idx_post_attachments_post ON post_attachments (post_id);
+
+-- ---------------------------------------------------------------------------
+-- AI assistant "ask first" cards. When the assistant wants to do something sensitive (change a role,
+-- edit pay, send a message...), the exact request is saved here and the person must press Confirm.
+-- Each row can be used once, only by the person it was made for, and only before it expires.
+-- ---------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS ai_approvals (
+  id         TEXT PRIMARY KEY,
+  user_id    BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  tool       TEXT NOT NULL,
+  args       JSONB NOT NULL DEFAULT '{}'::jsonb,
+  summary    TEXT NOT NULL,
+  status     TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'approved', 'declined')),
+  expires_at TIMESTAMPTZ NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  decided_at TIMESTAMPTZ
+);
+CREATE INDEX IF NOT EXISTS idx_ai_approvals_user_status ON ai_approvals (user_id, status);
+
+-- ---------------------------------------------------------------------------
+-- Which named upgrade steps this database has been brought up to (see config/schemaVersion.js).
+-- ---------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS schema_migrations (
+  version    INTEGER PRIMARY KEY,
+  name       TEXT NOT NULL,
+  applied_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);

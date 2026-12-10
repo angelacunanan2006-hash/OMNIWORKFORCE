@@ -33,3 +33,25 @@ export function assessServerSecrets(env = process.env) {
       : "The login-signing secret is long and random. Authenticator data is protected by the same secret; setting a separate key lets the two be changed independently.",
   };
 }
+
+/**
+ * Authenticator (two-step) secrets are encrypted at rest. With no separate key they share the
+ * login-signing secret, which then cannot be changed without locking every authenticator out.
+ * @returns {{level:"ok"|"warn", status:string, detail:string}}
+ */
+export function assessMfaKey(env = process.env) {
+  const separate = String(env.MFA_ENCRYPTION_KEY || "").trim();
+  if (separate.length >= 32 && !PLACEHOLDER.test(separate) && new Set(separate).size >= 8) {
+    return {
+      level: "ok",
+      status: "Separate key",
+      detail: "Authenticator-app secrets are encrypted with their own key, so the login secret can be changed without breaking two-step sign-in.",
+    };
+  }
+  return {
+    level: "warn",
+    status: "Shared with login secret",
+    detail:
+      "Authenticator-app secrets are encrypted with the same secret that signs logins. If that secret is ever replaced, every Admin and Payroll authenticator stops working and each person must enrol again. Set a separate key to avoid that. See docs/security.md.",
+  };
+}

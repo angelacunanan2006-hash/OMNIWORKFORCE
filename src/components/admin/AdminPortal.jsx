@@ -2,6 +2,8 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { ALL_ROLES, ROLES } from "../../constants/roles";
 import { adminApiRequest, useAdminRows } from "../../hooks/useAdminRows";
 import Icon from "../shared/Icon";
+import ListLimitNote from "../shared/ListLimitNote";
+import PersonalDataPanel from "./PersonalDataPanel";
 import HumanAvatar from "../shared/HumanAvatar";
 import StatusPill from "../shared/StatusPill";
 import CandidateContactModal from "../dashboard/CandidateContactModal";
@@ -283,6 +285,9 @@ export function AdminUsersPage({
           )}
         </section>
       )}
+      {isAdmin && (
+        <PersonalDataPanel authHeader={authHeader} showToast={showToast} initialEmail={selectedUser?.email || ""} onErased={() => { setSelectedUser(null); reload(); }} />
+      )}
       <div className="admin-filter-bar">
         <div className="stage-filter-tabs" role="tablist" aria-label="Filter users by role">
           <button
@@ -352,7 +357,7 @@ export function AdminPayrollDashboard({ authHeader, showToast }) {
 }
 
 export function AdminHrDashboard({ authHeader, showToast }) {
-  const { rows: applicants, loading, error, reload } = useAdminRows("/applicants", authHeader);
+  const { rows: applicants, loading, error, reload, total: applicantTotal } = useAdminRows("/applicants", authHeader);
   const [updating, setUpdating] = useState("");
   const [actionError, setActionError] = useState("");
   const [selectedCandidate, setSelectedCandidate] = useState(null);
@@ -489,6 +494,7 @@ export function AdminHrDashboard({ authHeader, showToast }) {
             )}
           </div>
         </div>
+        <ListLimitNote shown={applicants.length} total={applicantTotal} noun="applicants" />
         <RequestState loading={loading} error={error} empty={visibleApplicants.length ? "" : (applicants.length ? "No candidates match your filter." : "No applicants are available.")}>
           <div className="table-responsive"><table>
             <thead><tr><th>Candidate ID</th><th>Name</th><th>Position</th><th>Current Stage</th><th>Hiring Decision</th><th>Update Stage</th></tr></thead>
@@ -559,8 +565,8 @@ export function AdminHrDashboard({ authHeader, showToast }) {
 }
 
 export function AdminAtsSync({ authHeader, showToast }) {
-  const { rows: payroll, loading: payrollLoading, error: payrollError } = useAdminRows("/payroll", authHeader);
-  const { rows: applicants, loading: applicantsLoading, error: applicantsError, reload: reloadApplicants } = useAdminRows("/applicants", authHeader);
+  const { rows: payroll, loading: payrollLoading, error: payrollError, total: payrollTotal } = useAdminRows("/payroll", authHeader);
+  const { rows: applicants, loading: applicantsLoading, error: applicantsError, reload: reloadApplicants, total: applicantTotal } = useAdminRows("/applicants", authHeader);
   const [activeTab, setActiveTab] = useState("payslips");
   const [search, setSearch] = useState("");
   const [syncFilter, setSyncFilter] = useState("all");
@@ -655,6 +661,7 @@ export function AdminAtsSync({ authHeader, showToast }) {
         </div>
       )}
       {activeTab === "payslips" ? <PayrollWorkspace authHeader={authHeader} showToast={showToast} /> : <div className="dash-card admin-table-card">
+        {activeTab === "recruitment" ? <ListLimitNote shown={applicants.length} total={applicantTotal} noun="applicants" /> : <ListLimitNote shown={payroll.length} total={payrollTotal} noun="payroll records" />}
         <RequestState loading={isLoading} error={error} empty={activeTab === "recruitment" ? (visibleApplicants.length ? "" : "No applicants are available.") : (visiblePayroll.length ? "" : "No payroll records are available.")}>
           {activeTab === "monitoring" && <div className="table-responsive"><table><thead><tr><th>Employee ID</th><th>Full Name</th><th>Contact</th><th>Last Synced</th><th>Sync Status</th></tr></thead><tbody>
             {visiblePayroll.map((record) => { const applicant = applicantById.get(String(record.applicant_id)); return <tr key={record.id}><td><strong>{record.employee_code || "—"}</strong></td><td>{record.applicant_name || "Name unavailable"}</td><td>{applicant?.email || "—"}</td><td>{record.created_at ? new Date(record.created_at).toLocaleString() : "—"}</td><td><StatusPill type={/auto.?synced/i.test(record.status || "") ? "verified" : "pending"}>{record.status || "Needs review"}</StatusPill></td></tr>; })}

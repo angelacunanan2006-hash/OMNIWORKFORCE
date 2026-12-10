@@ -5,7 +5,7 @@ const REACTION_TYPES = ["like", "love", "celebrate", "insightful", "support", "f
 const Post = {
   // viewerId is optional — pass the logged-in user's id to also get back
   // whether *that* user has reacted to each post.
-  async getAll(viewerId) {
+  async getAll(viewerId, { limit = null, offset = 0 } = {}) {
     const { rows: posts } = await db.query(
       // An uploaded picture is stored inside the row as a data URL. The list gets a short address
       // for it ("/api/posts/12/image") rather than the picture itself; ordinary web addresses and
@@ -15,12 +15,16 @@ const Post = {
               users.email AS author_email, users.role AS author_role
        FROM posts
        LEFT JOIN users ON users.id = posts.author_id
-       ORDER BY posts.created_at DESC`
+       ORDER BY posts.created_at DESC, posts.id DESC
+       LIMIT $1::bigint OFFSET $2::bigint`,
+      [limit, offset]
     );
+    const postIds = posts.map((post) => post.id);
 
     // File names, types and sizes only; the files themselves are fetched one at a time.
     const { rows: fileRows } = await db.query(
-      "SELECT id, post_id, file_name, mime_type, size_bytes FROM post_attachments ORDER BY id"
+      "SELECT id, post_id, file_name, mime_type, size_bytes FROM post_attachments WHERE post_id = ANY($1::bigint[]) ORDER BY id",
+      [postIds]
     );
     const filesByPost = new Map();
     for (const row of fileRows) {
@@ -36,12 +40,16 @@ const Post = {
     }
 
     const { rows: reactionCounts } = await db.query(
-      "SELECT post_id, type, COUNT(*) AS count FROM reactions GROUP BY post_id, type"
+      "SELECT post_id, type, COUNT(*) AS count FROM reactions WHERE post_id = ANY($1::bigint[]) GROUP BY post_id, type",
+      [postIds]
     );
 
     let viewerReactions = [];
     if (viewerId) {
-      const result = await db.query("SELECT post_id, type FROM reactions WHERE user_id = $1", [viewerId]);
+      const result = await db.query(
+        "SELECT post_id, type FROM reactions WHERE user_id = $1 AND post_id = ANY($2::bigint[])",
+        [viewerId, postIds]
+      );
       viewerReactions = result.rows;
     }
 
@@ -62,6 +70,11 @@ const Post = {
       }
       return { ...post, attachments: filesByPost.get(String(post.id)) || [], reactions };
     });
+  },
+
+  async count() {
+    const { rows } = await db.query("SELECT COUNT(*)::int AS n FROM posts");
+    return rows[0].n;
   },
 
   async getImageById(id) {

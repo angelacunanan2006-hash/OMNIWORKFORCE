@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
 import { adminApiRequest, useAdminRows } from "../../hooks/useAdminRows";
+import ListLimitNote from "../shared/ListLimitNote";
 import { ROLES } from "../../constants/roles";
 import Icon from "../shared/Icon";
 import StatusPill from "../shared/StatusPill";
@@ -140,6 +141,7 @@ export default function HRDashboard({ authHeader, showToast, role }) {
         </div>
       </div>
       {error && <div className="admin-notice admin-notice-error" role="alert">{error}</div>}
+      <ListLimitNote shown={applicants.rows.length} total={applicants.total} noun="applicants" />
       <div className="dash-card admin-table-card">
         <div className="table-toolbar admin-table-card-toolbar">
           <div>

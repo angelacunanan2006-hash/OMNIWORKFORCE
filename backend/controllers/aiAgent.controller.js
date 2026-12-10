@@ -1,5 +1,7 @@
 import { asyncHandler } from "../middleware/asyncHandler.js";
-import { runWorkforceAgent, runWorkforceAgentStream } from "../services/aiAgent.service.js";
+import { executeTool, runWorkforceAgent, runWorkforceAgentStream } from "../services/aiAgent.service.js";
+import { settleApproval } from "../services/aiApproval.js";
+import { recordAudit } from "../services/audit.js";
 import { ROLES } from "../constants/roles.js";
 
 const ROLE_CAPABILITIES = {
@@ -147,4 +149,40 @@ export const chatStream = asyncHandler(async (req, res) => {
       res.end();
     }
   }
+});
+
+const APPROVAL_PROBLEMS = {
+  "not-found": [404, "That approval was not found. Ask the assistant again."],
+  "already-used": [409, "That approval was already used or cancelled."],
+  expired: [410, "That approval expired. Ask the assistant again and confirm within a few minutes."],
+};
+
+/**
+ * Confirm or Cancel button on an assistant card. Only the card's id is sent, never the details:
+ * the server runs exactly what it saved when the card was made, once, for the same signed-in person.
+ */
+export const decideApproval = asyncHandler(async (req, res) => {
+  const { approvalId, decision } = req.body || {};
+  const settled = await settleApproval(req.user, approvalId, decision === "decline" ? "declined" : "approved");
+  if (settled.kind !== "ok") {
+    const [status, error] = APPROVAL_PROBLEMS[settled.kind] || APPROVAL_PROBLEMS["not-found"];
+    return res.status(status).json({ error, code: settled.kind });
+  }
+
+  if (settled.decision === "declined") {
+    await recordAudit(req, {
+      action: "ai_agent.approval_declined",
+      details: { via: "ai_assistant", tool: settled.tool },
+    });
+    return res.json({ status: "declined", label: "Cancelled", summary: "Nothing was changed.", mutated: false });
+  }
+
+  const outcome = await executeTool(settled.tool, settled.args, req.user, { req, approved: true });
+  res.json({
+    status: outcome.mutated ? "done" : "failed",
+    label: outcome.label,
+    summary: outcome.summary,
+    mutated: Boolean(outcome.mutated),
+    ...(outcome.navTarget ? { navTarget: outcome.navTarget } : {}),
+  });
 });

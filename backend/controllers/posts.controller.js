@@ -1,4 +1,5 @@
 import Post from "../models/Post.js";
+import { LIST_LIMITS, parsePaging, setPageHeaders } from "../services/listLimit.js";
 import { asyncHandler } from "../middleware/asyncHandler.js";
 import { broadcast } from "../sockets/index.js";
 import { parseImageDataUrl } from "../services/postImage.js";
@@ -14,7 +15,10 @@ import {
 const MAX_ANNOUNCEMENT_FILES = 3;
 
 export const getAll = asyncHandler(async (req, res) => {
-  res.json(await Post.getAll(req.user.id));
+  const { limit, offset } = parsePaging(req.query, LIST_LIMITS.posts);
+  const [posts, total] = await Promise.all([Post.getAll(req.user.id, { limit, offset }), Post.count()]);
+  setPageHeaders(res, { total, limit, offset, returned: posts.length });
+  res.json(posts);
 });
 
 // author_id is always the logged-in user, from the verified token.

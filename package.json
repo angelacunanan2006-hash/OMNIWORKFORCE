@@ -17,7 +17,9 @@
     "lint": "tsc --noEmit",
     "db:check": "node scripts/check-database.mjs",
     "db:backup": "node scripts/backup-database.mjs",
-    "db:restore": "node scripts/restore-database.mjs"
+    "db:restore": "node scripts/restore-database.mjs",
+    "db:retention": "node scripts/retention.mjs",
+    "check:site": "node scripts/check-site.mjs"
   },
   "dependencies": {
     "@electric-sql/pglite": "^0.6.1",

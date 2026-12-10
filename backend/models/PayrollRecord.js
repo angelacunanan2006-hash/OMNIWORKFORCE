@@ -1,7 +1,7 @@
 import db from "../config/db.js";
 
 const PayrollRecord = {
-  async getAll() {
+  async getAll({ limit = null, offset = 0 } = {}) {
     const { rows } = await db.query(
       `SELECT payroll_records.*,
          applicants.name AS applicant_name,
@@ -12,9 +12,16 @@ const PayrollRecord = {
          applicants.job_offer AS applicant_job_offer
        FROM payroll_records
        LEFT JOIN applicants ON applicants.id = payroll_records.applicant_id
-       ORDER BY payroll_records.id ASC`
+       ORDER BY payroll_records.id ASC
+       LIMIT $1::bigint OFFSET $2::bigint`,
+      [limit, offset]
     );
     return rows;
+  },
+
+  async count() {
+    const { rows } = await db.query("SELECT COUNT(*)::int AS n FROM payroll_records");
+    return rows[0].n;
   },
 
   async getById(id) {

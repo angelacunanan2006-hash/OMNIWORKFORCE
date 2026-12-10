@@ -16,6 +16,10 @@ export async function sendPasswordResetEmail({ recipient, resetUrl }) {
     port,
     secure: process.env.SMTP_SECURE === "true" || port === 465,
     auth: { user, pass },
+    // The request waits for this, so never let a slow mail server hold it for long.
+    connectionTimeout: 8000,
+    greetingTimeout: 8000,
+    socketTimeout: 12000,
   });
 
   await transporter.sendMail({

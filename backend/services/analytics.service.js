@@ -1,7 +1,8 @@
 import { GoogleGenAI, ThinkingLevel } from "@google/genai";
 import db from "../config/db.js";
 import { buildAdminSecurityControls } from "./security-posture.js";
-import { assessServerSecrets } from "./secret-strength.js";
+import { assessMfaKey, assessServerSecrets } from "./secret-strength.js";
+import { assessMail } from "./mail-config.js";
 import { MFA_PRIVILEGED_ROLES } from "./mfa.js";
 import { ROLES } from "../constants/roles.js";
 import {
@@ -644,6 +645,8 @@ export async function computeWorkforceAnalytics(user) {
       auditEvents: auditRes ? Number(auditRes.rows[0].n) : null,
       embeddedDb: db.isEmbedded,
       secrets: assessServerSecrets(),
+      mfaKey: assessMfaKey(),
+      mail: assessMail(),
     });
   }
 

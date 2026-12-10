@@ -54,6 +54,15 @@ try {
   }
   const { rows: trg } = await db.query("SELECT count(*)::int AS n FROM pg_trigger WHERE tgname LIKE 'audit_logs_no_%'");
   trg[0].n >= 2 ? ok("Audit log is append-only (tamper-protection triggers installed)") : fail("Audit log protection triggers are missing");
+  const { checkSchemaVersion } = await import("../backend/config/schemaVersion.js");
+  const schema = await checkSchemaVersion(db);
+  if (schema.newer) {
+    warn(`Database is on schema step ${schema.version} but this code only knows up to ${schema.expected}. It was upgraded by a newer release; run the newer code, or expect missing features.`);
+  } else if (schema.ok) {
+    ok(`Schema is up to date (step ${schema.version} of ${schema.expected})`);
+  } else {
+    fail(`Schema step is ${schema.version}, expected ${schema.expected}`);
+  }
   const { rows: u } = await db.query("SELECT count(*)::int AS n FROM users");
   ok(`${u[0].n} user account(s) stored`);
   console.log("\nThe database is persistent and ready. Data will survive restarts.");

@@ -6,6 +6,7 @@ import HumanAvatar from "../shared/HumanAvatar";
 import { EASE_OUT, SPRING_SNAPPY } from "../shared/MotionPrimitives";
 import { useAiAgentSession } from "./AiAgentSessionContext";
 import AgentMessageContent from "./AgentMessageContent";
+import AiApprovalCard from "./AiApprovalCard";
 import SlashCommandMenu from "./SlashCommandMenu";
 import { getDashboardMeta, getQuickActionsForRole } from "./aiAgentCatalog";
 import "./AiAgentSideDock.css";
@@ -26,6 +27,7 @@ export default function AiAgentSideDock({
     stopStreaming,
     retryMessage,
     clearSession,
+    decideApproval,
   } = useAiAgentSession();
 
   const [input, setInput] = useState("");
@@ -310,6 +312,7 @@ export default function AiAgentSideDock({
                                 <span className="ai-dock-tool-summary">{act.summary}</span>
                               </>
                             )}
+                            {act.approval && <AiApprovalCard approval={act.approval} onDecide={decideApproval} />}
                           </div>
                         ))}
                       </div>

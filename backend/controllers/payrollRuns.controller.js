@@ -2,6 +2,7 @@ import PayrollRun from "../models/PayrollRun.js";
 import { asyncHandler } from "../middleware/asyncHandler.js";
 import { normalizePayrollLines } from "../services/payroll-calculations.js";
 import { describeNextStep } from "../services/payrollRunRules.js";
+import { LIST_LIMITS, parsePaging, setPageHeaders } from "../services/listLimit.js";
 
 const validDate = (value) => {
   if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
@@ -25,7 +26,10 @@ const validSemiMonthlyPeriod = (start, end) => {
 };
 
 export const getAll = asyncHandler(async (req, res) => {
-  res.json(await PayrollRun.getAll());
+  const { limit, offset } = parsePaging(req.query, LIST_LIMITS.payrollRuns);
+  const [rows, total] = await Promise.all([PayrollRun.getAll({ limit, offset }), PayrollRun.count()]);
+  setPageHeaders(res, { total, limit, offset, returned: rows.length });
+  res.json(rows);
 });
 
 export const getOne = asyncHandler(async (req, res) => {

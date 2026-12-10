@@ -3,10 +3,10 @@
 // as "good": a weak state is reported as a warning so the panel cannot give false comfort.
 
 /**
- * @param {{privilegedTotal:number, privilegedEnrolled:number, auditEvents:number|null, embeddedDb:boolean, secrets?:{status:string,level:"ok"|"warn",detail:string}}} facts
+ * @param {{privilegedTotal:number, privilegedEnrolled:number, auditEvents:number|null, embeddedDb:boolean, secrets?:{status:string,level:"ok"|"warn",detail:string}, mfaKey?:{status:string,level:"ok"|"warn",detail:string}, mail?:{status:string,level:"ok"|"warn",detail:string}}} facts
  * @returns {Array<{name:string,status:string,level:"ok"|"warn",detail:string}>}
  */
-export function buildAdminSecurityControls({ privilegedTotal, privilegedEnrolled, auditEvents, embeddedDb, secrets }) {
+export function buildAdminSecurityControls({ privilegedTotal, privilegedEnrolled, auditEvents, embeddedDb, secrets, mfaKey, mail }) {
   const controls = [];
 
   if (privilegedTotal > 0) {
@@ -63,6 +63,12 @@ export function buildAdminSecurityControls({ privilegedTotal, privilegedEnrolled
 
   if (secrets) {
     controls.push({ name: "Login Signing Secret", status: secrets.status, level: secrets.level, detail: secrets.detail });
+  }
+  if (mfaKey) {
+    controls.push({ name: "Authenticator Key", status: mfaKey.status, level: mfaKey.level, detail: mfaKey.detail });
+  }
+  if (mail) {
+    controls.push({ name: "Password-Reset Email", status: mail.status, level: mail.level, detail: mail.detail });
   }
 
   return controls;

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { useAdminRows } from "../../hooks/useAdminRows";
+import ListLimitNote from "../shared/ListLimitNote";
 import { downloadPayslipPdf } from "../../utils/downloadPayslipPdf";
 import Icon from "../shared/Icon";
 import HumanAvatar from "../shared/HumanAvatar";
@@ -112,7 +113,7 @@ function getInitials(name = "") {
 }
 
 export default function BpoPayrollOverview({ authHeader, showToast }) {
-  const { rows: payroll, loading, error } = useAdminRows("/payroll", authHeader);
+  const { rows: payroll, loading, error, total: payrollTotal } = useAdminRows("/payroll", authHeader);
   const [deptFilter, setDeptFilter] = useState("all");
   const [search, setSearch] = useState("");
   const [selectedRecord, setSelectedRecord] = useState(null);
@@ -456,6 +457,7 @@ export default function BpoPayrollOverview({ authHeader, showToast }) {
             {error}
           </div>
         )}
+        <ListLimitNote shown={payroll.length} total={payrollTotal} noun="payroll records" />
 
         {loading ? (
           <div className="admin-notice">Loading BPO payroll roster…</div>

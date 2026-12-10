@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 import { motion } from "motion/react";
 import { useAdminRows } from "../../hooks/useAdminRows";
+import ListLimitNote from "../shared/ListLimitNote";
 import Icon from "../shared/Icon";
 import HumanAvatar from "../shared/HumanAvatar";
 import StatusPill from "../shared/StatusPill";
@@ -344,6 +345,7 @@ export default function RecruitmentDashboard({ authHeader, showToast, role }) {
           {error}
         </div>
       )}
+      <ListLimitNote shown={applicants.rows.length} total={applicants.total} noun="applicants" />
 
       <section className="dash-card admin-dashboard-card">
         <div className="admin-section-heading">

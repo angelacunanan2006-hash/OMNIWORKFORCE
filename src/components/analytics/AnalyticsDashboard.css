@@ -460,8 +460,16 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
+  flex-wrap: wrap;
+  gap: 4px 10px;
   margin-bottom: 3px;
+}
+
+/* A status such as "Not set up yet" may be long: let it wrap instead of pushing past a small screen */
+.analytics-security-item-head .analytics-status-text {
+  white-space: normal;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .analytics-security-item-head strong {

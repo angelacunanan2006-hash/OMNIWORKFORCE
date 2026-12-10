@@ -6,6 +6,7 @@ import HumanAvatar from "../shared/HumanAvatar";
 import { EASE_OUT } from "../shared/MotionPrimitives";
 import { useAiAgentSession } from "./AiAgentSessionContext";
 import AgentMessageContent from "./AgentMessageContent";
+import AiApprovalCard from "./AiApprovalCard";
 import SlashCommandMenu from "./SlashCommandMenu";
 import { getQuickActionCategories, getQuickActionsForRole } from "./aiAgentCatalog";
 import "./AiAgentWorkspace.css";
@@ -26,6 +27,7 @@ export default function AiAgentWorkspace({
     stopStreaming,
     retryMessage,
     clearSession,
+    decideApproval,
   } = useAiAgentSession();
 
   const [input, setInput] = useState("");
@@ -270,6 +272,9 @@ export default function AiAgentWorkspace({
                                         <span aria-hidden="true">·</span>
                                         <span>{action.summary}</span>
                                       </>
+                                    )}
+                                    {action.approval && (
+                                      <AiApprovalCard approval={action.approval} onDecide={decideApproval} />
                                     )}
                                   </div>
                                 ))}

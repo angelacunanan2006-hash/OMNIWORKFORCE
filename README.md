@@ -18,6 +18,8 @@ npm test               # server tests + screen tests (npm run test:server / npm 
 npm run lint           # type check
 npm run build          # production build into dist/
 npm run db:backup      # save the whole database to one file (see Backups below)
+npm run db:retention   # report which old personal data would be cleaned up (see docs/privacy.md)
+npm run check:site     # check that the live site, server and database answer (see Monitoring)
 ```
 
 Without `DATABASE_URL` the app uses a temporary in-memory database with demo data. Nothing you
@@ -36,9 +38,9 @@ change survives a restart, two-step sign-in is not forced, and the Admin analyti
    | `JWT_SECRET` | Long random value (32+ characters) that signs logins | Yes |
    | `ADMIN_INITIAL_PASSWORD` | First admin's password, 12+ characters | Yes. Nobody can sign in without it |
    | `GEMINI_API_KEY` | Google AI key for the analytics briefing | Optional |
-   | `MFA_ENCRYPTION_KEY` | Separate 32+ character key for authenticator data | Recommended |
+   | `MFA_ENCRYPTION_KEY` | Separate 16+ character key for authenticator data. Without it the key falls back to `JWT_SECRET`, and the Admin analytics page warns | Recommended |
    | `TURNSTILE_SECRET_KEY`, `VITE_TURNSTILE_SITE_KEY`, `TURNSTILE_ALLOWED_HOSTNAMES` | Cloudflare Turnstile instead of the built-in puzzle | Optional |
-   | `SMTP_*`, `PASSWORD_RESET_URL` | Outgoing mail for "forgot password" | Optional |
+   | `SMTP_*`, `PASSWORD_RESET_URL` | Outgoing mail for "forgot password". Without it the page says honestly that email reset is not available and to ask an Admin Office account (it never claims a link was sent) | Recommended |
 
    Full list and comments: [`.env.example`](.env.example). Run `npm run db:check` once; it says
    whether the database is reachable without printing the password.
@@ -113,6 +115,14 @@ Details, owner checklist and an honest list of limits: [`docs/security.md`](docs
 - Append-only audit log of sign-ins and of who viewed or changed people and payroll data, including
   refused attempts, job-posting changes and every change the AI assistant makes for a person
   (Admin-only page; the database refuses edits and deletes).
+- The AI assistant **asks first**. Before it sends an email or team message, changes a role, edits
+  payroll, moves a payroll run, or publishes or deletes an announcement, the person sees a card with
+  exactly what will happen and presses Approve or Cancel. The wording comes from the server, the card
+  expires after 10 minutes, and each card works once. Text the assistant reads (applicant notes,
+  emails, messages) is marked as data, not instructions.
+- Long lists are capped per request (for example 1,000 applicants) and the screen says when more exist.
+- Personal data: the Admin Office can download or erase one person's data (Users screen, *Personal
+  data requests*), and `npm run db:retention` cleans up old data. See [`docs/privacy.md`](docs/privacy.md).
 - Strict security headers (CSP, frame, HSTS, no-sniff) and no source maps in production.
 - If `DATABASE_URL` is set but unreachable, a hosted deployment refuses requests (503) instead of
   quietly switching to an empty temporary database.
@@ -127,27 +137,31 @@ backend/            routes → controllers → models, plus services/ (MFA, audi
 backend/config/     schema, migrations, database connection, first-run seed policy
 src/                React app (components, hooks, utils)
 scripts/            check-database.mjs, backup-database.mjs, restore-database.mjs, compare-databases.mjs,
-                    e2e-server.mjs (the server the browser tests drive)
+                    retention.mjs, check-site.mjs, e2e-server.mjs (the server the browser tests drive)
 e2e/                Browser tests (Playwright): Chrome, Firefox and Safari's engine, desktop and phone
 docs/security.md    Security notes and owner checklist
-.github/workflows/  ci.yml (type check, tests, real PostgreSQL, browsers, build, no-source-maps check)
-                    and backup.yml (weekly database backup)
+docs/privacy.md     What personal data is held, retention, export and erase, breach steps
+.github/workflows/  ci.yml (type check, tests, real PostgreSQL, browsers, build, no-source-maps check),
+                    backup.yml (weekly database backup) and uptime.yml (site check every 30 minutes)
 ```
 
 ## Tests
 
-`npm test` runs two sets, 269 tests in all:
+`npm test` runs two sets, 349 tests in all:
 
-- **Server tests** (Node's test runner, 201 tests): unit tests plus end-to-end tests of the real Express
+- **Server tests** (Node's test runner, 268 tests): unit tests plus end-to-end tests of the real Express
   app over HTTP (sign-in, two-step login, lockout, session ending, audit trail, rate limits, every
   role's BPO task list, payroll run steps, hiring approval, audit entries for the AI assistant,
-  announcement and email attachments, backup and restore). One test checks that
+  announcement and email attachments, backup and restore, the AI assistant's approval step with a
+  scripted stand-in model, password-reset email, list limits, personal-data export and erase,
+  retention, request logging). One test checks that
   **every API route** rejects a request with no sign-in, and another checks the role table above
   against the real server for every role.
-- **Screen tests** (Vitest + Testing Library, 68 tests): the menu for each role, Main Board posting and
+- **Screen tests** (Vitest + Testing Library, 81 tests): the menu for each role, Main Board posting and
   file rules, My Tasks and Team Tasks (for every role), Department Email (compose, attachments,
   reading, starring), and the sign-in screen (human check, two-step code, recovery code, first-run
-  password, and that demo accounts never appear in a production build). They render the real screens
+  password, and that demo accounts never appear in a production build), the AI approval card, the
+  password-recovery screen, the "more rows exist" note and the personal-data panel. They render the real screens
   and click through them the way a person would.
 
 Two more checks run in GitHub Actions on every push (see `.github/workflows/ci.yml`):
@@ -162,8 +176,28 @@ Two more checks run in GitHub Actions on every push (see `.github/workflows/ci.y
   Locally run `npx playwright install` once first. The browser tests replace only the "I am human"
   puzzle with a stand-in (as the server tests do); everything else is the real code.
 
+The real-PostgreSQL run and the Chrome browser run (desktop, Android phone, small Android phone: 42 tests) were also done by hand
+for this version. Firefox and WebKit run only in GitHub Actions.
+
 Accessibility was also checked by hand with axe-core (WCAG 2 A and AA) on 11 screens, including phone
 size: 0 problems. Phones were checked down to 320 px wide.
+
+## Monitoring
+
+- Every API response carries an `X-Request-Id`. An error answer includes the same id, and the server
+  writes one JSON log line per failure (no passwords, no request bodies, no query strings), so a
+  reported problem can be found in Vercel's logs. Requests slower than 3 seconds are logged too.
+- `GET /api/health` says the server is up. `GET /api/ready` also checks the database and the schema
+  version (`503` when the database cannot be reached).
+- `npm run check:site` (or `SITE_URL=https://your-site npm run check:site`) checks the page, `/api/health`
+  and `/api/ready` and exits with an error if any fail.
+- `.github/workflows/uptime.yml` runs that check every 30 minutes and fails when the site is down, so GitHub
+  emails the repository owner. Set the repository variable `SITE_URL` to use another address. It has
+  not run yet (nothing from this change is on GitHub), and GitHub pauses scheduled workflows after 60 days
+  with no activity in a public repository. For a real company, add a hosted error tracker (for example
+  Sentry; it needs your own account and key).
+- The database records which schema steps it has (table `schema_migrations`). If the code is older than
+  the database, the server logs a warning instead of silently running against a newer layout.
 
 ## Backups
 

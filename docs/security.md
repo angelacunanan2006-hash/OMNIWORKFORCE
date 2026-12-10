@@ -72,7 +72,12 @@ The page's JavaScript is always readable by anyone, so nothing secret may live i
 | Email attachments had a short allowlist and sent file contents in every inbox list | Users could not send ZIPs and similar; slow inbox | Shared file rules (blocklist for programs and scripts, header checks); inbox lists no longer carry file contents |
 | `npm install` on a fresh checkout failed with a dependency conflict (unused `esbuild` devDependency) | Anyone cloning the repo could not install it | Unused package removed, `bun.lock` regenerated; clean install, build and tests verified |
 | Some text (menu labels, dividers, due-soon tags) was below WCAG AA contrast; a button was nested in a button in the email list; hidden file inputs had no labels | Hard to read for low-vision users; confusing for screen readers | Colours darkened, the email row restructured, labels added; an automated axe-core scan of 7 key screens reports 0 violations |
-| No test proved every API route needs a sign-in, or that the role table in the README is true | A new route could ship open by mistake | `access-control.test.js` checks every route file, every non-sign-in route (401 without a token) and a 22-action x 5-role matrix |
+| No test proved every API route needs a sign-in, or that the role table in the README is true | A new route could ship open by mistake | `access-control.test.js` checks every route file, every non-sign-in route (401 without a token) and a 24-action x 5-role matrix |
+| The AI assistant carried out important changes (emails, role changes, payroll edits and steps, publishing or deleting announcements) the moment the model asked, and text it read (applicant notes, emails, messages) could try to give it orders | One poisoned email or note could make it send mail, change a role or touch payroll without the signed-in person agreeing | The assistant now only prepares these changes. The person sees a card with server-written wording and presses Approve or Cancel; cards expire after 10 minutes, work once and belong to one user; the server re-checks roles and the payroll four-eyes rule at approval time. Read text is marked as data. A scripted stand-in model that obeys an injected email still cannot change anything (tested for the normal and the streaming reply) |
+| "Forgot password" said a link had been sent even when no mail server was set up, and the send was not waited for | People waited for an email that never came; a serverless function could end before sending | Without mail settings it answers 503 with an honest message and creates no token; with them it waits for the send (short timeouts) and logs a failure; the Admin analytics page shows "Password-Reset Email" and "Authenticator Key" rows; startup warnings are logged on Vercel |
+| Lists had no upper limit | One request could pull every applicant or payroll row | Applicants, payroll records, payroll runs, posts and notifications are capped per request, with `X-Total-Count`, `X-Page-Limit` and `X-Has-More` headers, and the screens show a note when more exist (tested over HTTP) |
+| Nothing could export or erase one person's data, and nothing cleaned up old data | A person's right to see or remove their data could not be met; data grew without limit | Admin-only export and erase (`/api/privacy/*`, Users screen), a retention script (`npm run db:retention`, report-only by default) and `docs/privacy.md`; payroll amounts and the audit log are deliberately kept (tested) |
+| No request ids, no readiness check, no uptime check, no record of the schema version | A failure could not be tied to a log line; a dead database looked like a live site; a code/database mismatch was silent | `X-Request-Id` on every response and in error bodies, JSON log lines without personal data, `/api/ready`, a 30-minute GitHub uptime workflow, and a `schema_migrations` table the server checks at start (tested; the uptime workflow itself has not run yet) |
 
 ## Owner checklist for a public Vercel deployment
 
@@ -86,10 +91,15 @@ Set these in Vercel > Project > Settings > Environment Variables (Production), t
    Without them the built-in accounts cannot sign in on Vercel (the demo password is disabled).
 4. A **new** Gemini API key if one was ever pasted into a chat or document; keep it only in
    `GEMINI_API_KEY` on Vercel. Delete the old key at https://aistudio.google.com/apikey.
-5. Optional: `MFA_ENCRYPTION_KEY` (16+ random characters). If set, authenticator secrets are encrypted
+5. Recommended: `MFA_ENCRYPTION_KEY` (16+ random characters). If set, authenticator secrets are encrypted
    with it instead of `JWT_SECRET`, so you can rotate `JWT_SECRET` without breaking anyone's
-   authenticator. Do not change it afterwards (see "Lost phone").
-6. Optional: `TURNSTILE_SECRET_KEY`, `VITE_TURNSTILE_SITE_KEY`, `TURNSTILE_ALLOWED_HOSTNAMES` to use
+   authenticator. **Set it before anyone enrols**: changing it later makes existing authenticator
+   setups unreadable (see "Lost phone"). The Admin analytics page shows a warning until it is set.
+   Add it yourself in Vercel; nobody else needs to see the value.
+6. Recommended: mail for "forgot password": `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`,
+   `SMTP_FROM` and `PASSWORD_RESET_URL` (the address of the site). Until all are set the page tells
+   people to ask an Admin Office account. Any provider that gives SMTP details works.
+   Optional: `TURNSTILE_SECRET_KEY`, `VITE_TURNSTILE_SITE_KEY`, `TURNSTILE_ALLOWED_HOSTNAMES` to use
    Cloudflare Turnstile instead of the built-in puzzle.
 7. Optional: add a Vercel Firewall rate-limit rule on `/api/users/login` (belt and braces; see below).
 8. Keep Vercel Authentication on until steps 1 to 3 are done; turn it off only to make the site public.
@@ -140,6 +150,20 @@ are refused (503) rather than allowed without the second step.
 
 ## Known limitations (honest list)
 
+- **AI assistant.** The approval step was tested with a scripted stand-in model, not with a real Gemini
+  key or a real attack, so a real model's behaviour is not proven. The safeguard does not rely on
+  the model: the server refuses to run the listed changes without an approved card. Changes the
+  assistant is allowed to make without a card (for example marking its own notifications read or
+  drafting text) are still logged. The assistant sends the current request text to Google's Gemini service.
+- **Password-reset email** was tested with a mocked mail library, not a real mail server. With mail set up,
+  the reply takes slightly longer for a real account than for an unknown address, so the time can hint
+  that an account exists; the wording is identical, and the per-IP and per-account limits still apply.
+- **Personal data.** Erase keeps payroll amounts, the audit log (it still holds the old email and IP),
+  company emails and posts, assigned tasks and attached files; older backups still hold the person's data
+  until they are deleted. The retention script is run by a person, it is not scheduled. See `docs/privacy.md`.
+- **Monitoring.** There is no hosted error tracker or alerting beyond the GitHub uptime workflow (which
+  emails the repository owner on failure and is paused by GitHub after 60 days of inactivity on a public
+  repository). Sentry or similar needs the owner's own account and key.
 - Files and pictures live in the database (BYTEA or base64). This is fine for a defense and light use,
   but a production system should move them to object storage (Supabase Storage / Vercel Blob) and
   add malware scanning, which would also lift the 3 MB limit.
@@ -155,7 +179,8 @@ are refused (503) rather than allowed without the second step.
   (Firewall > Add rule: path starts with `/api/users/login`, rate limit 20 per minute per IP).
 - Two-step sign-in is TOTP only (no hardware keys or passkeys). Recovery relies on the codes or an Admin.
 - The audit log can be read through the API and the *Security Audit Log* page, but there is no export
-  or alerting. Rows are never deleted automatically, so plan to archive them if the table grows large.
+  or alerting. Rows are never deleted automatically (the database refuses it), so plan to archive them if
+  the table grows large; `npm run db:retention` reports how many are older than 24 months.
 - `server.ts` (local and AI Studio) intentionally uses looser iframe headers so the AI Studio
   preview can embed it; the Vercel deployment does not.
 - Socket.IO live updates do not run on Vercel functions (REST still works).

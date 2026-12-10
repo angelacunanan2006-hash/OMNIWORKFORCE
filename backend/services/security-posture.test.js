@@ -36,3 +36,17 @@ test("rows with no data are left out instead of invented", () => {
   assert.equal(byName(c, "Audit"), undefined);
   assert.equal(c.length, 2);
 });
+
+test("the authenticator key and password-reset email rows appear, and are warnings when not set up", () => {
+  const base = { privilegedTotal: 1, privilegedEnrolled: 1, auditEvents: 1, embeddedDb: false };
+  const warn = buildAdminSecurityControls({
+    ...base,
+    mfaKey: { status: "Shared with login secret", level: "warn", detail: "d1" },
+    mail: { status: "Not set up", level: "warn", detail: "d2" },
+  });
+  assert.equal(byName(warn, "Authenticator Key").level, "warn");
+  assert.equal(byName(warn, "Password-Reset Email").status, "Not set up");
+  const none = buildAdminSecurityControls(base);
+  assert.equal(byName(none, "Authenticator Key"), undefined);
+  assert.equal(byName(none, "Password-Reset Email"), undefined);
+});

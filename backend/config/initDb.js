@@ -2,6 +2,7 @@ import fs from "fs";
 import path from "path";
 import { fileURLToPath } from "url";
 import db from "./db.js";
+import { checkSchemaVersion, recordSchemaSteps } from "./schemaVersion.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -26,6 +27,14 @@ export async function applySchema(queryable = db) {
       CHECK (category IN ('Customer Queue', 'Quality & Coaching', 'Training & Compliance', 'Back-office', 'Scheduling',
                           'Recruitment & Hiring', 'Payroll & Benefits', 'HR & People Ops', 'Operations & Admin'));
   `);
+  // A database upgraded by a later release than this code (for example after a rollback) is worth a loud line.
+  const before = await checkSchemaVersion(queryable);
+  if (before.newer) {
+    console.warn(
+      JSON.stringify({ level: "warn", event: "schema.newer_than_code", databaseVersion: before.version, codeVersion: before.expected })
+    );
+  }
+  await recordSchemaSteps(queryable);
 }
 
 export async function initDb() {

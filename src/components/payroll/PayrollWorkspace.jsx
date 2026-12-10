@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { adminApiRequest, useAdminRows } from "../../hooks/useAdminRows";
+import ListLimitNote from "../shared/ListLimitNote";
 import { downloadPayslipPdf } from "../../utils/downloadPayslipPdf";
 import StatusPill from "../shared/StatusPill";
 import "./PayrollWorkspace.css";
@@ -68,7 +69,7 @@ function LineItemsEditor({ label, items, onChange }) {
 }
 
 export default function PayrollWorkspace({ authHeader, showToast }) {
-  const { rows: runs, loading, error, reload } = useAdminRows("/payroll-runs", authHeader);
+  const { rows: runs, loading, error, reload, total: runTotal } = useAdminRows("/payroll-runs", authHeader);
   const [selectedRunId, setSelectedRunId] = useState("");
   const [selectedRun, setSelectedRun] = useState(null);
   const [detailLoading, setDetailLoading] = useState(false);
@@ -225,6 +226,7 @@ export default function PayrollWorkspace({ authHeader, showToast }) {
       <div className="payroll-layout">
         <aside className="dash-card payroll-run-list">
           <h2>Payroll periods</h2>
+          <ListLimitNote shown={runs.length} total={runTotal} noun="payroll periods" />
           {loading ? <div className="admin-notice">Loading payroll runs…</div> : error ? <div className="admin-notice admin-notice-error" role="alert">{error}</div> : latestRuns.length === 0 ? <div className="admin-notice">No payroll runs yet.</div> : latestRuns.map((run) => (
             <button
               className={`payroll-run-item ${String(run.id) === String(selectedRunId) ? "active" : ""}`}
