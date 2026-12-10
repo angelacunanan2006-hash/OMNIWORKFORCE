@@ -315,6 +315,8 @@ export function getDashboardMeta(activeNav, role) {
         quickActions: byIds(["support-tickets", "open-ticket", "inbox-check", "board-summary"]),
       };
     case "employee-tasks":
+    case "recruitment-tasks":
+    case "payroll-tasks":
     case "admin-tasks":
     case "hr-tasks":
       return {

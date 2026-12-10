@@ -6,7 +6,7 @@
 .dashboard-header-summary strong { color: var(--text-main); font-weight: 700; }
 .admin-heading-action { flex: 0 0 auto; margin: 0; padding: 9px 15px; }
 
-.metrics-grid.admin-metrics-grid { grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); }
+.metrics-grid.admin-metrics-grid { grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr)); }
 .metrics-grid.admin-dashboard-metrics { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 18px; margin-bottom: 22px; }
 .metrics-grid.admin-dashboard-metrics .metric-card { padding: 20px 22px; display: flex; flex-direction: column; }
 .metric-card-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
@@ -104,7 +104,7 @@
 .admin-notice-error, .admin-inline-error { color: #b91c1c; background: #fef2f2; border: 1px solid #fecaca; border-radius: 10px; }
 .admin-notice-error { margin: 12px 0; }
 .admin-inline-error { padding: 10px 12px; font-size: 0.85rem; }
-.admin-user-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 20px; }
+.admin-user-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr)); gap: 20px; }
 .admin-user-card { display: flex; flex-direction: column; align-items: center; padding: 24px 20px 20px; text-align: center; }
 .admin-avatar { display: flex; align-items: center; justify-content: center; width: 58px; height: 58px; border-radius: 50%; margin-bottom: 12px; background: #1e3a8a; color: white; font-size: 1.15rem; font-weight: 800; }
 .admin-user-card h2, .admin-profile-card h2 { font-size: 0.98rem; margin-bottom: 4px; }

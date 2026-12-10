@@ -91,3 +91,11 @@
   .payroll-run-total { margin-left: 0; text-align: left; }
   .payroll-line-row { grid-template-columns: minmax(0, 1fr) 90px 24px; }
 }
+
+/* Phones: let a payslip's name and its status / PDF button wrap onto two lines instead of the button
+   running past the edge of the card (seen at 320 px wide). */
+@media (max-width: 520px) {
+  .payroll-slip-heading { flex-wrap: wrap; }
+  .payroll-slip-heading > div { min-width: 0; }
+  .own-payslip-card { padding: 18px 16px; }
+}

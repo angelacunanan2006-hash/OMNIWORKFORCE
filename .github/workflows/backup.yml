@@ -1,0 +1,105 @@
+# Saves a copy of the real (Supabase) database every week, and proves each copy can be restored.
+#
+# Nothing happens until YOU add two repository secrets (Settings -> Secrets and variables -> Actions):
+#   DATABASE_URL       the same Supabase connection string the live site uses (the pooled one)
+#   BACKUP_PASSPHRASE  a long random passphrase, at least 20 characters. Keep a copy somewhere safe:
+#                      without it the saved files cannot be opened.
+# Until both exist, each run stops early with a visible warning and saves nothing.
+#
+# The saved file is locked with that passphrase (AES-256). This repository is public, so anyone with
+# a GitHub account could download the file; only the passphrase keeps the data private. Use a long
+# random one, or make the repository private.
+name: Weekly database backup
+
+on:
+  schedule:
+    - cron: "17 19 * * 0" # Sundays 19:17 UTC = Mondays 03:17 in Manila
+  workflow_dispatch: # also lets you press "Run workflow" yourself
+
+permissions:
+  contents: read
+
+concurrency:
+  group: database-backup
+  cancel-in-progress: false
+
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      # Empty throwaway database used only to prove the copy can be restored.
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: restoretest
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    env:
+      DATABASE_URL: ${{ secrets.DATABASE_URL }}
+      BACKUP_PASSPHRASE: ${{ secrets.BACKUP_PASSPHRASE }}
+    steps:
+      - name: Check the two secrets are set
+        id: gate
+        run: |
+          if [ -z "$DATABASE_URL" ] || [ -z "$BACKUP_PASSPHRASE" ]; then
+            echo "::warning title=No backup was made::Add the repository secrets DATABASE_URL and BACKUP_PASSPHRASE (see the top of .github/workflows/backup.yml). Nothing is being backed up yet."
+            echo "### No backup was made" >> "$GITHUB_STEP_SUMMARY"
+            echo "The repository secrets DATABASE_URL and BACKUP_PASSPHRASE are not both set, so nothing was saved." >> "$GITHUB_STEP_SUMMARY"
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if [ "${#BACKUP_PASSPHRASE}" -lt 20 ]; then
+            echo "::error title=Passphrase too short::BACKUP_PASSPHRASE must be at least 20 characters because the saved file is downloadable from this public repository."
+            exit 1
+          fi
+          echo "ready=true" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/checkout@v4
+        if: steps.gate.outputs.ready == 'true'
+
+      - uses: actions/setup-node@v4
+        if: steps.gate.outputs.ready == 'true'
+        with:
+          node-version: 22
+
+      - uses: oven-sh/setup-bun@v2
+        if: steps.gate.outputs.ready == 'true'
+
+      - name: Install (exact versions from bun.lock)
+        if: steps.gate.outputs.ready == 'true'
+        run: bun install --frozen-lockfile
+
+      - name: Save the database (locked with the passphrase)
+        if: steps.gate.outputs.ready == 'true'
+        run: node scripts/backup-database.mjs --out "$RUNNER_TEMP/backup" --require-passphrase
+
+      - name: Prove the copy restores into a new empty database
+        if: steps.gate.outputs.ready == 'true'
+        env:
+          DATABASE_URL: postgres://postgres:postgres@localhost:5432/restoretest
+        run: |
+          FILE=$(ls "$RUNNER_TEMP"/backup/*.json.gz | head -1)
+          node scripts/restore-database.mjs "$FILE" --yes | tee "$RUNNER_TEMP/restore.txt"
+          {
+            echo "### Weekly backup"
+            echo "The copy was saved, locked, and restored into an empty test database. Every table was counted again and matches."
+            echo '```'
+            grep -E "Backup made|Restored|counted" "$RUNNER_TEMP/restore.txt"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Keep the locked file for 30 days
+        if: steps.gate.outputs.ready == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: omniworkforce-database-backup
+          path: ${{ runner.temp }}/backup/*.json.gz
+          retention-days: 30
+          if-no-files-found: error

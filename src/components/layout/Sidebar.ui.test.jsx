@@ -20,13 +20,13 @@ const MENU = [
   },
   {
     role: ROLES.RECRUITMENT,
-    sees: ["Recruitment Dashboard", "Own Payslip", "Team Messenger"],
-    hidden: ["Team Tasks", "My Tasks", "Security Audit Log", "Users & Profiles Directory"],
+    sees: ["Recruitment Dashboard", "My Tasks", "Own Payslip", "Team Messenger"],
+    hidden: ["Team Tasks", "Security Audit Log", "Users & Profiles Directory"],
   },
   {
     role: ROLES.PAYROLL,
-    sees: ["Payroll Officers Dashboard", "ATS & Payroll Sync", "Team Messenger"],
-    hidden: ["Team Tasks", "My Tasks", "Own Payslip", "Security Audit Log", "Users & Profiles Directory"],
+    sees: ["Payroll Officers Dashboard", "ATS & Payroll Sync", "My Tasks", "Team Messenger"],
+    hidden: ["Team Tasks", "Own Payslip", "Security Audit Log", "Users & Profiles Directory"],
   },
   {
     role: ROLES.EMPLOYEE,

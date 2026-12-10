@@ -8,12 +8,14 @@ import {
   TASK_PRIORITIES,
   TASK_STATUSES,
   parseTaskId,
+  rolesAssignableBy,
   summarizeTasks,
   validateNewTask,
   validateStatus,
 } from "../services/agentTaskRules.js";
 
-// Admin and HR hand out and watch the work; the Agent/Employee works it.
+// Admin and HR hand out and watch the work. Every role (agents, Recruitment, Payroll, HR and Admin)
+// has its own queue and works the tasks assigned to it.
 export const MANAGER_ROLES = [ROLES.ADMIN, ROLES.RECRUITERS_HR];
 
 function isManager(user) {
@@ -22,7 +24,9 @@ function isManager(user) {
 
 export const list = asyncHandler(async (req, res) => {
   const manager = isManager(req.user);
-  const tasks = manager ? await AgentTask.listAll() : await AgentTask.listForUser(req.user.id);
+  const rows = manager ? await AgentTask.listAll() : await AgentTask.listForUser(req.user.id);
+  // is_mine lets the screen show "Start" / "Mark done" on a manager's own tasks only.
+  const tasks = rows.map((task) => ({ ...task, is_mine: Number(task.assigned_to) === Number(req.user.id) }));
   res.json({
     canAssign: manager,
     tasks,
@@ -31,18 +35,18 @@ export const list = asyncHandler(async (req, res) => {
   });
 });
 
-export const listAgents = asyncHandler(async (_req, res) => {
-  res.json({ agents: await AgentTask.listAssignableAgents() });
+export const listAgents = asyncHandler(async (req, res) => {
+  res.json({ agents: await AgentTask.listAssignable(rolesAssignableBy(req.user.role)) });
 });
 
 export const create = asyncHandler(async (req, res) => {
   const checked = validateNewTask(req.body);
   if (checked.errors) return res.status(400).json({ error: checked.errors[0], errors: checked.errors });
 
-  // Only an Agent/Employee account can be given a work-queue task.
+  // Admin can give work to anyone; HR to the agents, Recruitment, Payroll and HR (never up to Admin).
   const assignee = await AgentTask.findAgentById(checked.value.assignedTo);
-  if (!assignee || assignee.role !== ROLES.EMPLOYEE) {
-    return res.status(400).json({ error: "Choose an Agent/Employee account for this task." });
+  if (!assignee || !rolesAssignableBy(req.user.role).includes(assignee.role)) {
+    return res.status(400).json({ error: "You cannot give a task to that account. Choose one from the list." });
   }
 
   const task = await AgentTask.create({ ...checked.value, assignedBy: req.user.id });

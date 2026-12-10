@@ -133,6 +133,8 @@ export default function OmniWorkforceApp() {
 		"recruitment-payslips": "Own Payslip",
 		"employee-payslips": "Own Payslip",
 		"employee-tasks": "My Tasks",
+		"recruitment-tasks": "My Tasks",
+		"payroll-tasks": "My Tasks",
 		"admin-tasks": "Team Tasks",
 		"hr-tasks": "Team Tasks",
 		"main-board": "Main Board",
@@ -275,6 +277,12 @@ export default function OmniWorkforceApp() {
 													/>
 												)}
 												{activeNav === "employee-tasks" && auth.role === ROLES.EMPLOYEE && (
+													<AgentTasksView role={auth.role} authHeader={auth.authHeader} showToast={showToast} socket={socket} />
+												)}
+												{activeNav === "recruitment-tasks" && auth.role === ROLES.RECRUITMENT && (
+													<AgentTasksView role={auth.role} authHeader={auth.authHeader} showToast={showToast} socket={socket} />
+												)}
+												{activeNav === "payroll-tasks" && auth.role === ROLES.PAYROLL && (
 													<AgentTasksView role={auth.role} authHeader={auth.authHeader} showToast={showToast} socket={socket} />
 												)}
 												{activeNav === "admin-tasks" && auth.role === ROLES.ADMIN && (

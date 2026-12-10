@@ -28,13 +28,11 @@ function loadDemoAccounts() {
 
 const UNCLAIMED_PASSWORD_SENTINEL = "!UNCLAIMED!";
 
-// The BPO work-queue samples go only to the seeded demo Agent/Employee account, and can be
-// switched off with SEED_DEMO_TASKS=false.
-function demoEmployeeEmails() {
+// The BPO work-queue samples go only to the seeded demo accounts (one task list per role), and can
+// be switched off with SEED_DEMO_TASKS=false.
+function demoTaskAccountEmails() {
   if (String(process.env.SEED_DEMO_TASKS || "").toLowerCase() === "false") return [];
-  return loadDemoAccounts()
-    .filter((account) => account.role === ROLES.EMPLOYEE)
-    .map((account) => account.email);
+  return loadDemoAccounts().map((account) => account.email);
 }
 
 // The sample emails with attached files go only to the seeded demo accounts, and can be switched
@@ -78,8 +76,8 @@ export async function bootstrapDatabase() {
     }
     // Databases that were seeded before the work queue existed still get their sample tasks.
     try {
-      const added = await seedDemoAgentTasks(db, demoEmployeeEmails());
-      if (added) console.log(`Added ${added} sample BPO work-queue tasks for the demo agent account.`);
+      const added = await seedDemoAgentTasks(db, demoTaskAccountEmails());
+      if (added) console.log(`Added ${added} sample BPO work-queue tasks for the demo accounts.`);
     } catch (err) {
       console.warn("Could not add sample work-queue tasks:", err?.message || err);
     }
@@ -1046,7 +1044,7 @@ export async function bootstrapDatabase() {
       [ticket2.id, employee.id]
     );
 
-    await seedDemoAgentTasks(client, demoEmployeeEmails());
+    await seedDemoAgentTasks(client, demoTaskAccountEmails());
     await seedDemoAttachmentEmails(client, demoAccountEmails());
 
     await client.query("COMMIT");

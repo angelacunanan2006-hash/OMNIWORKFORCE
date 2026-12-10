@@ -9,3 +9,7 @@ coverage/
 
 # Database backups hold people's data and password hashes: never commit them.
 backups/
+
+# Browser-test output
+test-results/
+playwright-report/

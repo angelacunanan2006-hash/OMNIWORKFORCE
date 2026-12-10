@@ -1,13 +1,32 @@
 // What a BPO work-queue task may contain. Kept free of database and Express code so it can be
 // tested on its own and reused by both the routes and the demo seed.
+import { ROLES } from "../constants/roles.js";
 
+// The first five are the contact-centre agent's day; the last four are the support departments of a
+// BPO company (hiring, payroll, people operations, and operations oversight).
 export const TASK_CATEGORIES = [
   "Customer Queue",
   "Quality & Coaching",
   "Training & Compliance",
   "Back-office",
   "Scheduling",
+  "Recruitment & Hiring",
+  "Payroll & Benefits",
+  "HR & People Ops",
+  "Operations & Admin",
 ];
+
+// Every role has its own task queue. Admin hands out work to anyone; HR hands it out to the agents
+// and the support teams (and to HR itself), but never "upwards" to the Admin Office.
+export const ROLES_WITH_TASKS = [ROLES.EMPLOYEE, ROLES.RECRUITMENT, ROLES.PAYROLL, ROLES.RECRUITERS_HR, ROLES.ADMIN];
+
+export function rolesAssignableBy(managerRole) {
+  if (managerRole === ROLES.ADMIN) return [...ROLES_WITH_TASKS];
+  if (managerRole === ROLES.RECRUITERS_HR) {
+    return [ROLES.EMPLOYEE, ROLES.RECRUITMENT, ROLES.PAYROLL, ROLES.RECRUITERS_HR];
+  }
+  return [];
+}
 export const TASK_PRIORITIES = ["Low", "Normal", "High", "Urgent"];
 export const TASK_STATUSES = ["To Do", "In Progress", "Done"];
 
@@ -28,7 +47,7 @@ export function validateNewTask(body) {
   const errors = [];
 
   const assignedTo = Number(input.assignedTo);
-  if (!Number.isInteger(assignedTo) || assignedTo <= 0) errors.push("Choose which agent gets this task.");
+  if (!Number.isInteger(assignedTo) || assignedTo <= 0) errors.push("Choose who gets this task.");
 
   const title = text(input.title);
   if (title.length < TITLE_MIN) errors.push(`The task title needs at least ${TITLE_MIN} characters.`);

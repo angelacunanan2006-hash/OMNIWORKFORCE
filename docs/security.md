@@ -175,6 +175,9 @@ are refused (503) rather than allowed without the second step.
   files. The file is written owner-only and `backups/` is ignored by git. `npm run db:restore` only
   fills an empty database, in one transaction, and never overwrites or deletes. Keep backups off the
   repository and off public places, take one before real payroll is stored, and consider a paid plan
-  with point-in-time recovery for production.
+  with point-in-time recovery for production. The weekly GitHub workflow (`backup.yml`) uploads the
+  locked file as a workflow artifact; in a public repository any GitHub account can download it, so it
+  refuses to run without a passphrase of 20+ characters and the passphrase is the only protection.
+  Use a long random one (or a private repository) and keep your own copy of it.
 - Use a **different** `JWT_SECRET` for Preview deployments than for Production (or set it for
   Production only), so a test deployment's sign-in can never be accepted by the live site.

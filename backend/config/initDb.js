@@ -21,6 +21,10 @@ export async function applySchema(queryable = db) {
     ALTER TABLE reactions ADD CONSTRAINT reactions_type_check
       CHECK (type IN ('like', 'love', 'celebrate', 'insightful', 'support', 'fire'));
     ALTER TABLE emails ADD COLUMN IF NOT EXISTS attachments JSONB NOT NULL DEFAULT '[]'::jsonb;
+    ALTER TABLE agent_tasks DROP CONSTRAINT IF EXISTS agent_tasks_category_check;
+    ALTER TABLE agent_tasks ADD CONSTRAINT agent_tasks_category_check
+      CHECK (category IN ('Customer Queue', 'Quality & Coaching', 'Training & Compliance', 'Back-office', 'Scheduling',
+                          'Recruitment & Hiring', 'Payroll & Benefits', 'HR & People Ops', 'Operations & Admin'));
   `);
 }
 

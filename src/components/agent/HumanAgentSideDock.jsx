@@ -36,6 +36,8 @@ function getDashboardLabel(activeNav, role) {
     case "ai-agent":
       return "Workforce AI Agent";
     case "employee-tasks":
+    case "recruitment-tasks":
+    case "payroll-tasks":
     case "admin-tasks":
     case "hr-tasks":
       return "Work Queue";

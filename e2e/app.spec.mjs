@@ -1,0 +1,169 @@
+// The same checks run in Chrome, Firefox and Safari's engine (WebKit), on desktop and phone-sized
+// screens (see playwright.config.mjs). They use the real built site and the real server.
+import { expect, test } from "@playwright/test";
+import {
+  expectNoHorizontalOverflow,
+  openScreen,
+  signIn,
+  signInAndWait,
+  waitForScreenToSettle,
+  watchForPageErrors,
+} from "./helpers.mjs";
+
+test.describe("sign-in page", () => {
+  test("opens, fits the screen and has no page errors", async ({ page }) => {
+    const problems = watchForPageErrors(page);
+    await page.goto("/");
+    await expect(page.locator("#emailInput")).toBeVisible();
+    await expect(page.locator("#loginPass")).toBeVisible();
+    await expect(page.locator(".login-submit-btn")).toBeVisible();
+    await expectNoHorizontalOverflow(page, "the sign-in page");
+    expect(problems).toEqual([]);
+  });
+
+  test("the demo accounts are not written into the production page", async ({ page }) => {
+    await page.goto("/");
+    await expect(page.locator("#emailInput")).toBeVisible();
+    const html = await page.content();
+    expect(html).not.toContain("admin@omniworkforce.ph");
+    const scripts = await page.evaluate(() =>
+      Promise.all([...document.scripts].filter((s) => s.src).map((s) => fetch(s.src).then((r) => r.text()))),
+    );
+    for (const code of scripts) expect(code).not.toContain("admin@omniworkforce.ph");
+  });
+
+  test("a wrong password is refused with a message and nobody is signed in", async ({ page }) => {
+    await signIn(page, "employee", "not-the-password-1");
+    await expect(page.getByRole("alert").filter({ hasText: /./ }).first()).toBeVisible();
+    await expect(page.locator("#appView")).toHaveCount(0);
+  });
+});
+
+test.describe("signed in", () => {
+  // Every role that works its own queue: it opens My Tasks, sees tasks from its own department, and
+  // moves one along.
+  for (const [who, category] of [
+    ["employee", "Customer Queue"],
+    ["recruitment", "Recruitment & Hiring"],
+    ["payroll", "Payroll & Benefits"],
+  ]) {
+    test(`${who} opens My Tasks, sees ${category} work and moves a task along`, async ({ page }) => {
+      const problems = watchForPageErrors(page);
+      await signInAndWait(page, who);
+      await openScreen(page, "My Tasks");
+      await expect(page.getByRole("heading", { name: "My Tasks", level: 1 })).toBeVisible();
+      const cards = page.locator(".task-card");
+      await expect(cards.first()).toBeVisible();
+      expect(await cards.count()).toBeGreaterThanOrEqual(5);
+      await expect(page.locator(".task-category", { hasText: category }).first()).toBeVisible();
+      await expect(page.getByText("Assign a task")).toHaveCount(0); // only HR and Admin hand out work
+
+      const todo = page.locator(".task-card", { has: page.getByRole("button", { name: "Start", exact: true }) }).first();
+      const title = await todo.locator("h3").innerText();
+      await todo.getByRole("button", { name: "Start", exact: true }).click();
+      await expect(page.locator(".task-card", { hasText: title }).getByRole("button", { name: "Mark done" })).toBeVisible();
+      await waitForScreenToSettle(page);
+      await expectNoHorizontalOverflow(page, `${who} / My Tasks`);
+      expect(problems).toEqual([]);
+    });
+  }
+
+  test("HR gives Payroll a task, and Payroll sees it in My Tasks", async ({ browser, page }, testInfo) => {
+    const title = `Recheck the cut-off totals ${testInfo.project.name} ${Date.now().toString(36)}`;
+    await signInAndWait(page, "hr");
+    await openScreen(page, "Team Tasks");
+    await expect(page.getByText("Assign a task")).toBeVisible();
+    // the list of people HR may give work to includes the Payroll Officer but not the Admin Office
+    const people = page.getByLabel("Give to");
+    await expect(people.locator("option", { hasText: "Payroll Officers" })).toHaveCount(1);
+    await expect(people.locator("option", { hasText: "Admin Office" })).toHaveCount(0);
+    await people.selectOption({ label: (await people.locator("option", { hasText: "Payroll Officers" }).innerText()).trim() });
+    const form = page.locator(".task-assign-form");
+    await expect(form.locator("label", { hasText: "Category" }).locator("select")).toHaveValue("Payroll & Benefits");
+    await form.getByLabel("Task", { exact: true }).fill(title);
+    await page.getByRole("button", { name: "Assign task" }).click();
+    await expect(page.locator(".task-card", { hasText: title })).toBeVisible();
+
+    const context = await browser.newContext({ ...testInfo.project.use });
+    const payroll = await context.newPage();
+    await signInAndWait(payroll, "payroll");
+    await openScreen(payroll, "My Tasks");
+    await expect(payroll.locator(".task-card", { hasText: title })).toBeVisible();
+    await context.close();
+  });
+
+  test("HR emails a file to Payroll, and Payroll can open and download it", async ({ browser, page }, testInfo) => {
+    const problems = watchForPageErrors(page);
+    // Unique per run, so a retry or a second run never meets an earlier copy of the same email.
+    const subject = `Payslip batch ${testInfo.project.name} ${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+    const fileText = "Employee,Net pay\nA. Agent,12000\nB. Agent,13500\n";
+
+    await signInAndWait(page, "hr");
+    await openScreen(page, "Department Email");
+    await expect(page.locator(".gmail-container")).toBeVisible();
+    await page.getByRole("button", { name: "Compose Mail" }).click();
+    await expect(page.locator(".compose-footer")).toBeVisible();
+    await page.locator("select").first().selectOption({ label: "Payroll Officers" });
+    await page.getByPlaceholder("Enter message subject").fill(subject);
+    await page.getByPlaceholder("Write your department email").fill("The payslip batch is attached for review.");
+    await page.locator("input[type=file]").setInputFiles({
+      name: "payslips.csv",
+      mimeType: "text/csv",
+      buffer: Buffer.from(fileText),
+    });
+    await expect(page.locator(".compose-attachment-chip")).toHaveCount(1);
+    await expectNoHorizontalOverflow(page, "the compose window");
+    await page.getByRole("button", { name: "Send Message" }).click();
+    await expect(page.locator(".compose-footer")).toHaveCount(0);
+
+    // A second visitor, as the Payroll officer.
+    const payrollContext = await browser.newContext({
+      ...testInfo.project.use,
+      baseURL: testInfo.project.use.baseURL,
+    });
+    const payroll = await payrollContext.newPage();
+    const payrollProblems = watchForPageErrors(payroll);
+    await signInAndWait(payroll, "payroll");
+    await openScreen(payroll, "Department Email");
+    await expect(payroll.locator(".gmail-container")).toBeVisible();
+    await payroll.locator(".gmail-row-open", { hasText: subject }).click();
+    await expect(payroll.locator(".gmail-attachment-card")).toContainText("payslips.csv");
+    const [download] = await Promise.all([
+      payroll.waitForEvent("download"),
+      payroll.getByRole("button", { name: "Download" }).click(),
+    ]);
+    expect(download.suggestedFilename()).toBe("payslips.csv");
+    const stream = await download.createReadStream();
+    const chunks = [];
+    for await (const chunk of stream) chunks.push(chunk);
+    expect(Buffer.concat(chunks).toString("utf8")).toBe(fileText);
+
+    expect(problems).toEqual([]);
+    expect(payrollProblems).toEqual([]);
+    await payrollContext.close();
+  });
+});
+
+// Each role opens its main screens; nothing may throw, and every screen must fit the screen width.
+const ROLE_SCREENS = [
+  ["employee", ["My Tasks", "Own Payslip Details", "Main Board Feed", "Department Email", "Team Messenger", "Human Agent", "AI Agent"]],
+  ["hr", ["Team Tasks", "Users & Profiles Directory", "HR & Recruiters Dashboard", "Main Board Feed", "Department Email"]],
+  ["admin", ["Recruitment Dashboard", "Users & Profiles Directory", "Payroll Officers Dashboard", "ATS & Payroll Sync", "Team Tasks", "Main Board Feed", "Department Email", "Data & AI Analytics", "Security Audit Log"]],
+  ["payroll", ["My Tasks", "ATS & Payroll Sync", "Main Board Feed", "Department Email"]],
+  ["recruitment", ["My Tasks", "Own Payslip", "Main Board Feed", "Department Email"]],
+];
+
+for (const [who, screens] of ROLE_SCREENS) {
+  test(`${who}: main screens open and fit the screen`, async ({ page }) => {
+    const problems = watchForPageErrors(page);
+    await signInAndWait(page, who);
+    await expectNoHorizontalOverflow(page, `${who}'s first screen`);
+    for (const name of screens) {
+      await openScreen(page, name);
+      await waitForScreenToSettle(page);
+      await expect(page.locator("#appView")).toBeVisible();
+      await expectNoHorizontalOverflow(page, `${who} / ${name}`);
+    }
+    expect(problems).toEqual([]);
+  });
+}

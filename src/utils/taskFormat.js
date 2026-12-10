@@ -33,6 +33,21 @@ function shortDay(value, now) {
     : date.toLocaleDateString("en-US", { month: "short", day: "numeric" });
 }
 
+/** Counts for the summary strip, worked out from the tasks being shown (same rules as the server). */
+export function countTasks(tasks, now = new Date()) {
+  const counts = { total: 0, todo: 0, inProgress: 0, done: 0, overdue: 0 };
+  for (const task of tasks || []) {
+    counts.total += 1;
+    if (task.status === "Done") counts.done += 1;
+    else {
+      if (task.status === "In Progress") counts.inProgress += 1;
+      else counts.todo += 1;
+      if (task.due_at && new Date(task.due_at) < now) counts.overdue += 1;
+    }
+  }
+  return counts;
+}
+
 export function filterTasks(tasks, status = "All", category = "All") {
   return (tasks || []).filter(
     (task) => (status === "All" || task.status === status) && (category === "All" || task.category === category)

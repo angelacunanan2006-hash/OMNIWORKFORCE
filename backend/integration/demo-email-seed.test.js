@@ -60,10 +60,12 @@ async function call(method, path, { token, body } = {}) {
   return { status: res.status, res, body: await res.clone().json().catch(() => ({})) };
 }
 
+// Returns the sign-in token, or null when this account must finish a two-step code first (Admin
+// and Payroll do on a persistent database), which a test cannot answer.
 async function signIn(email, password = "test") {
   const r = await call("POST", "/api/users/login", { body: { email, password, captchaToken: CAPTCHA_OK } });
-  assert.equal(r.status, 200, `${email}: ${JSON.stringify(r.body)}`);
-  return r.body.token;
+  assert.equal(r.status, 200, `${email}: ${r.status} ${JSON.stringify(r.body)}`);
+  return r.body.token || null;
 }
 
 test("the sample list itself is valid (real roles, files the upload rules accept)", () => {
@@ -82,6 +84,15 @@ test("each department's inbox has a message with a file, and the file never trav
   ];
   for (const [email, fileName] of accounts) {
     const token = await signIn(email);
+    if (!token) {
+      // Two-step account: check what is stored for its department instead.
+      const { rows } = await db.query(
+        "SELECT attachments FROM emails WHERE recipient = $1 AND attachments @> $2::jsonb",
+        [email, JSON.stringify([{ name: fileName }])]
+      );
+      assert.equal(rows.length, 1, `${email} should have ${fileName} waiting`);
+      continue;
+    }
     const inbox = await call("GET", "/api/emails?folder=inbox", { token });
     assert.equal(inbox.status, 200);
     const withFile = inbox.body.filter((mail) => Array.isArray(mail.attachments) && mail.attachments.length > 0);
@@ -113,9 +124,9 @@ test("another department cannot download someone else's sample file", async () =
   const mail = inbox.body.find((m) => m.attachments?.some((file) => file.name === "shift-schedule.csv"));
   const file = mail.attachments[0];
 
-  const payroll = await signIn("payroll@omniworkforce.ph");
+  const recruitment = await signIn("recruitment@omniworkforce.ph");
   const res = await fetch(`${base}/api/emails/${mail.id}/attachments/${file.id}`, {
-    headers: { Authorization: `Bearer ${payroll}`, "X-Forwarded-For": freshIp() },
+    headers: { Authorization: `Bearer ${recruitment}`, "X-Forwarded-For": freshIp() },
   });
   assert.equal(res.status, 404);
 });

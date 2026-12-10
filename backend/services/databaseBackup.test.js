@@ -1,14 +1,23 @@
 /**
- * Backup and restore of the whole database. Uses the real tables and the real demo data (in the
- * built-in in-memory database), saves them, and restores into a second, empty database.
+ * Backup and restore of the whole database. Uses the real tables and the real demo data, saves them,
+ * and restores into a second, empty database.
+ *
+ * By default both databases are the built-in in-memory ones. Set TEST_DATABASE_URL to a real
+ * PostgreSQL server and the first one is that server's database, and every "empty database" is a
+ * brand-new database created (and dropped afterwards) on the same server, so the same checks run
+ * on real PostgreSQL (CI does this).
  *
  * Run: node --test backend/services/databaseBackup.test.js
  */
-import test, { before } from "node:test";
+import test, { before, after } from "node:test";
 import assert from "node:assert/strict";
+import crypto from "node:crypto";
+import pg from "pg";
 import { PGlite } from "@electric-sql/pglite";
 
-delete process.env.DATABASE_URL; // always the built-in database, never a real one
+const REAL_URL = (process.env.TEST_DATABASE_URL || "").trim();
+if (REAL_URL) process.env.DATABASE_URL = REAL_URL;
+else delete process.env.DATABASE_URL; // the built-in database, never a real one
 delete process.env.VERCEL;
 delete process.env.ADMIN_INITIAL_PASSWORD;
 delete process.env.STAFF_INITIAL_PASSWORD;
@@ -19,8 +28,14 @@ const { bootstrapDatabase } = await import("../config/bootstrapDemo.js");
 const backupLib = await import("./databaseBackup.js");
 const { createBackup, serializeBackup, parseBackup, restoreBackup, listBackupTables, findNonEmptyTables, isEncryptedBackup, EXCLUDED_TABLES } = backupLib;
 
+const cleanups = [];
+after(async () => {
+  for (const cleanup of cleanups.reverse()) await cleanup().catch(() => {});
+});
+
 /** A second, empty database with the same tables, shaped like the app's own connection object. */
 async function emptyDatabase() {
+  if (REAL_URL) return emptyRealDatabase();
   const pglite = new PGlite();
   await pglite.waitReady;
   const client = {
@@ -35,6 +50,28 @@ async function emptyDatabase() {
     },
   };
   await applySchema(client);
+  return client;
+}
+
+/** A brand-new database on the same PostgreSQL server, dropped when the tests finish. */
+async function emptyRealDatabase() {
+  const name = `owbk_${crypto.randomBytes(5).toString("hex")}`;
+  const adminUrl = new URL(REAL_URL);
+  const admin = new pg.Client({ connectionString: adminUrl.href });
+  await admin.connect();
+  await admin.query(`CREATE DATABASE ${name}`);
+
+  const targetUrl = new URL(REAL_URL);
+  targetUrl.pathname = `/${name}`;
+  const client = new pg.Client({ connectionString: targetUrl.href });
+  await client.connect();
+  await applySchema(client);
+
+  cleanups.push(async () => {
+    await client.end().catch(() => {});
+    await admin.query(`DROP DATABASE IF EXISTS ${name} WITH (FORCE)`);
+    await admin.end();
+  });
   return client;
 }
 
@@ -77,7 +114,19 @@ test("a saved copy restored into an empty database is identical, table by table"
 
   const again = await createBackup(target);
   assert.deepEqual(again.rowCounts, original.rowCounts);
+  for (const table of Object.keys(original.tables)) {
+    assert.deepEqual(again.tables[table], original.tables[table], `table ${table} must come back exactly`);
+  }
   assert.equal(again.checksum, original.checksum, "every value in every table must come back exactly");
+});
+
+test("a backup taken in one snapshot has the same content, and rows come out in primary-key order", async () => {
+  const snapshot = await createBackup(db, { ownConnection: true });
+  assert.deepEqual(snapshot.rowCounts, original.rowCounts);
+  const ids = snapshot.tables.users.map((row) => Number(row.id));
+  assert.deepEqual(ids, [...ids].sort((a, b) => a - b));
+  const logIds = snapshot.tables.audit_logs.map((row) => Number(row.id));
+  assert.deepEqual(logIds, [...logIds].sort((a, b) => a - b));
 });
 
 test("files, dates, JSON and awkward text survive the round trip", async () => {

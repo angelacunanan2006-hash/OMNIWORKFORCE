@@ -56,8 +56,9 @@ running by hand in the Supabase SQL editor on an older database.
 | --- | :-: | :-: | :-: | :-: | :-: |
 | Read the Main Board and download announcement files | ✅ | ✅ | ✅ | ✅ | ✅ |
 | Post announcements (text, one picture, up to 3 files) | ✅ | ✅ | ❌ | ✅ | ❌ |
-| Own work queue (My Tasks: start / finish) | own | own | own | own | own |
-| Assign tasks to agents (Team Tasks) | ✅ | ✅ | ❌ | ❌ | ❌ |
+| Own work queue (My Tasks: start / finish), with BPO tasks for that department | own | own | own | own | own |
+| Give tasks to others (Team Tasks) | to anyone | to agents, Recruitment, Payroll and HR (not up to Admin) | ❌ | ❌ | ❌ |
+| See other people's tasks | ✅ | ✅ | ❌ | ❌ | ❌ |
 | Users & profiles | ✅ | ✅ | ❌ | ❌ | ❌ |
 | Applicants (view / advance) | ✅ | ✅ | view only | ❌ | ❌ |
 | Applicants (delete) | ✅ | ❌ | ❌ | ❌ | ❌ |
@@ -118,29 +119,43 @@ backend/            routes → controllers → models, plus services/ (MFA, audi
                     file attachment rules, BPO task rules, database backup and restore)
 backend/config/     schema, migrations, database connection, first-run seed policy
 src/                React app (components, hooks, utils)
-scripts/            check-database.mjs, backup-database.mjs, restore-database.mjs
+scripts/            check-database.mjs, backup-database.mjs, restore-database.mjs, compare-databases.mjs,
+                    e2e-server.mjs (the server the browser tests drive)
+e2e/                Browser tests (Playwright): Chrome, Firefox and Safari's engine, desktop and phone
 docs/security.md    Security notes and owner checklist
-.github/workflows/  CI: type check, tests, build, no-source-maps check
+.github/workflows/  ci.yml (type check, tests, real PostgreSQL, browsers, build, no-source-maps check)
+                    and backup.yml (weekly database backup)
 ```
 
 ## Tests
 
-`npm test` runs two sets, 246 tests in all:
+`npm test` runs two sets, 256 tests in all:
 
-- **Server tests** (Node's test runner, 185 tests): unit tests plus end-to-end tests of the real Express
-  app over HTTP (sign-in, two-step login, lockout, session ending, audit trail, rate limits, the BPO
-  task queue, announcement and email attachments, backup and restore). One test checks that **every
-  API route** rejects a request with no sign-in, and another checks the role table above against the
-  real server for every role. Set `TEST_DATABASE_URL` to run the same tests against a real PostgreSQL.
-- **Screen tests** (Vitest + Testing Library, 61 tests): the menu for each role, Main Board posting and
-  file rules, My Tasks and Team Tasks, Department Email (compose, attachments, reading, starring),
-  and the sign-in screen (human check, two-step code, recovery code, first-run password, and that demo
-  accounts never appear in a production build). They render the real screens and click through them
-  the way a person would.
+- **Server tests** (Node's test runner, 191 tests): unit tests plus end-to-end tests of the real Express
+  app over HTTP (sign-in, two-step login, lockout, session ending, audit trail, rate limits, every
+  role's BPO task list, announcement and email attachments, backup and restore). One test checks that
+  **every API route** rejects a request with no sign-in, and another checks the role table above
+  against the real server for every role.
+- **Screen tests** (Vitest + Testing Library, 65 tests): the menu for each role, Main Board posting and
+  file rules, My Tasks and Team Tasks (for every role), Department Email (compose, attachments,
+  reading, starring), and the sign-in screen (human check, two-step code, recovery code, first-run
+  password, and that demo accounts never appear in a production build). They render the real screens
+  and click through them the way a person would.
 
-GitHub Actions runs everything on each push. Accessibility was also checked by hand with axe-core
-(WCAG 2 A and AA) on 11 screens, including phone size: 0 problems. Phones were checked at 320, 360,
-375, 412 and 768 px wide in Chrome's engine; Firefox and Safari have not been tested.
+Two more checks run in GitHub Actions on every push (see `.github/workflows/ci.yml`):
+
+- **Real PostgreSQL.** `npm run test:postgres` runs the same server tests against a real PostgreSQL 17
+  server (set `TEST_DATABASE_URL` to an empty database; it expects a fresh one each time). A second step
+  runs the real backup and restore commands and compares every table of the copy with the original.
+- **Real browsers.** `npm run test:e2e` builds the site and drives it with Playwright in Chrome,
+  Firefox and Safari's engine (WebKit), on a desktop and on phone-sized screens (13 tests in each of
+  6 combinations): sign in as every role, work the task lists, open the main screens, email a file to
+  another department and download it, and check that nothing sticks out past the edge of a phone.
+  Locally run `npx playwright install` once first. The browser tests replace only the "I am human"
+  puzzle with a stand-in (as the server tests do); everything else is the real code.
+
+Accessibility was also checked by hand with axe-core (WCAG 2 A and AA) on 11 screens, including phone
+size: 0 problems. Phones were checked down to 320 px wide.
 
 ## Backups
 
@@ -163,6 +178,15 @@ BACKUP_PASSPHRASE="..." npm run db:restore -- backups/<file> --yes
   accounts and restore refuses.
 - Take a backup before the defense and again whenever real data is added. Keep the file somewhere
   private; never put it in the repository or a public place.
+- **Weekly automatic backup.** `.github/workflows/backup.yml` makes a locked copy every week, restores
+  it into an empty test database to prove it works, and keeps it for 30 days. It does nothing until you
+  add two repository secrets (Settings → Secrets and variables → Actions): `DATABASE_URL` (the same
+  pooled Supabase string the live site uses) and `BACKUP_PASSPHRASE` (at least 20 random characters;
+  keep your own copy, because without it the file cannot be opened). Because this repository is public,
+  anyone with a GitHub account could download the saved file, and only that passphrase keeps the data
+  private: use a long random one, or make the repository private. GitHub also pauses scheduled
+  workflows after 60 days with no activity in a public repository. For a real company, Supabase's
+  paid daily backups and point-in-time recovery are the better answer.
 
 ## Speed
 

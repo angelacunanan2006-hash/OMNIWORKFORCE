@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { motion } from "motion/react";
 import { adminApiRequest } from "../../hooks/useAdminRows";
 import { ROLES } from "../../constants/roles";
-import { TASK_FILTERS, dueInfo, filterTasks, localInputToIso, nextStep } from "../../utils/taskFormat";
+import { TASK_FILTERS, countTasks, dueInfo, filterTasks, localInputToIso, nextStep } from "../../utils/taskFormat";
 import StatusPill from "../shared/StatusPill";
 import { SPRING_SNAPPY, staggerContainer, staggerItem } from "../shared/MotionPrimitives";
 import "../admin/AdminPortal.css";
@@ -11,6 +11,25 @@ import "./AgentTasksView.css";
 const STATUS_PILL = { "To Do": "pending", "In Progress": "interview", Done: "verified" };
 
 const EMPTY_FORM = { assignedTo: "", title: "", description: "", category: "Customer Queue", priority: "Normal", dueAt: "" };
+
+// The category that usually fits the work of each department, pre-selected when you pick who gets it.
+const USUAL_CATEGORY = {
+  [ROLES.EMPLOYEE]: "Customer Queue",
+  [ROLES.RECRUITMENT]: "Recruitment & Hiring",
+  [ROLES.PAYROLL]: "Payroll & Benefits",
+  [ROLES.RECRUITERS_HR]: "HR & People Ops",
+  [ROLES.ADMIN]: "Operations & Admin",
+};
+
+// What each person sees under the "My Tasks" heading.
+const MY_TASKS_INTRO = {
+  [ROLES.RECRUITMENT]:
+    "Your hiring work this week: screen applicants, book interviews, send offers, and keep the hiring tracker up to date.",
+  [ROLES.PAYROLL]:
+    "Your payroll work for this cut-off: check time records, compute pay and deductions, release payslips and file remittances.",
+};
+const DEFAULT_MY_TASKS_INTRO =
+  "Your work queue for this shift: take the next task, keep your CRM notes clean, and mark each one done.";
 
 function SummaryTile({ label, value, tone }) {
   return (
@@ -22,6 +41,8 @@ function SummaryTile({ label, value, tone }) {
 }
 
 function TaskCard({ task, manager, busy, onMove }) {
+  // A manager works their own tasks too; only those get the Start / Mark done button.
+  const canMove = !manager || task.is_mine;
   const due = dueInfo(task);
   const step = nextStep(task);
   return (
@@ -40,13 +61,13 @@ function TaskCard({ task, manager, busy, onMove }) {
         {task.description && <p>{task.description}</p>}
         <div className="task-meta">
           <span className={due.overdue ? "task-due-late" : due.soon ? "task-due-soon" : ""}>{due.text}</span>
-          {manager && <span>For {task.assignee_name}</span>}
+          {manager && <span>{task.is_mine ? "Assigned to you" : `For ${task.assignee_name}`}</span>}
           {task.assigner_email && <span>Assigned by {task.assigner_email}</span>}
         </div>
       </div>
       <div className="task-card-side">
         <StatusPill type={STATUS_PILL[task.status] || "pending"}>{task.status}</StatusPill>
-        {!manager && (
+        {canMove && (
           <button
             type="button"
             className={step.quiet ? "task-btn-quiet" : "btn-primary btn-small"}
@@ -68,6 +89,7 @@ export default function AgentTasksView({ role, authHeader, showToast, socket }) 
   const [error, setError] = useState("");
   const [statusFilter, setStatusFilter] = useState("All");
   const [categoryFilter, setCategoryFilter] = useState("All");
+  const [scope, setScope] = useState("everyone"); // managers only: "everyone" or "mine"
   const [agents, setAgents] = useState([]);
   const [form, setForm] = useState(EMPTY_FORM);
   const [formError, setFormError] = useState("");
@@ -115,8 +137,13 @@ export default function AgentTasksView({ role, authHeader, showToast, socket }) 
 
   const categories = data.options?.categories || [];
   const priorities = data.options?.priorities || ["Low", "Normal", "High", "Urgent"];
-  const visible = useMemo(() => filterTasks(data.tasks, statusFilter, categoryFilter), [data.tasks, statusFilter, categoryFilter]);
-  const summary = data.summary || { total: 0, todo: 0, inProgress: 0, done: 0, overdue: 0 };
+  const scoped = useMemo(
+    () => (manager && scope === "mine" ? data.tasks.filter((task) => task.is_mine) : data.tasks),
+    [manager, scope, data.tasks]
+  );
+  const visible = useMemo(() => filterTasks(scoped, statusFilter, categoryFilter), [scoped, statusFilter, categoryFilter]);
+  // The strip counts what is being shown, so "Assigned to me" shows my own numbers.
+  const summary = useMemo(() => (data.summary ? countTasks(scoped) : countTasks([])), [data.summary, scoped]);
 
   const moveTask = async (task, status) => {
     setBusyId(String(task.id));
@@ -135,6 +162,17 @@ export default function AgentTasksView({ role, authHeader, showToast, socket }) 
   };
 
   const setField = (field) => (event) => setForm((current) => ({ ...current, [field]: event.target.value }));
+
+  // Picking who gets the task also pre-selects the category that usually fits their department.
+  const chooseAssignee = (event) => {
+    const id = event.target.value;
+    const person = agents.find((agent) => String(agent.id) === String(id));
+    setForm((current) => ({
+      ...current,
+      assignedTo: id,
+      category: person && USUAL_CATEGORY[person.role] ? USUAL_CATEGORY[person.role] : current.category,
+    }));
+  };
 
   const assignTask = async (event) => {
     event.preventDefault();
@@ -171,8 +209,8 @@ export default function AgentTasksView({ role, authHeader, showToast, socket }) 
           <h1>{manager ? "Team Tasks" : "My Tasks"}</h1>
           <p>
             {manager
-              ? "Assign work to your agents and watch how the queue is moving — customer queue, QA coaching, compliance training, back-office and scheduling."
-              : "Your work queue for this shift: take the next task, keep your CRM notes clean, and mark each one done."}
+              ? "Give work to your agents and support teams (recruitment, payroll, HR) and watch how the queue is moving. The tasks assigned to you are in the list too."
+              : MY_TASKS_INTRO[role] || DEFAULT_MY_TASKS_INTRO}
           </p>
         </div>
       </div>
@@ -189,12 +227,12 @@ export default function AgentTasksView({ role, authHeader, showToast, socket }) 
           <h2>Assign a task</h2>
           <div className="task-assign-grid">
             <label>
-              Agent
-              <select value={form.assignedTo} onChange={setField("assignedTo")} required>
-                <option value="">Choose an agent…</option>
+              Give to
+              <select value={form.assignedTo} onChange={chooseAssignee} required>
+                <option value="">Choose a person…</option>
                 {agents.map((agent) => (
                   <option key={agent.id} value={agent.id}>
-                    {agent.name === agent.email ? agent.email : `${agent.name} (${agent.email})`}
+                    {(agent.name === agent.email ? agent.email : `${agent.name} (${agent.email})`) + (agent.role ? ` · ${agent.role}` : "")}
                   </option>
                 ))}
               </select>
@@ -220,7 +258,7 @@ export default function AgentTasksView({ role, authHeader, showToast, socket }) 
               <input
                 value={form.title}
                 onChange={setField("title")}
-                placeholder="e.g. Call back 5 members with open escalated claims"
+                placeholder="e.g. Call back 5 members with open escalated claims, or Validate the 15th cut-off time records"
                 maxLength={120}
                 required
               />
@@ -248,6 +286,22 @@ export default function AgentTasksView({ role, authHeader, showToast, socket }) 
       )}
 
       <div className="task-toolbar">
+        {manager && (
+          <div className="task-filter-tabs" role="tablist" aria-label="Whose tasks">
+            {[["everyone", "Everyone's"], ["mine", "Assigned to me"]].map(([id, label]) => (
+              <button
+                key={id}
+                type="button"
+                role="tab"
+                aria-selected={scope === id}
+                className={`task-filter-tab ${scope === id ? "active" : ""}`}
+                onClick={() => setScope(id)}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        )}
         <div className="task-filter-tabs" role="tablist" aria-label="Filter by status">
           {TASK_FILTERS.map((filter) => (
             <button

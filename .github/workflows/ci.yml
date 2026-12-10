@@ -48,3 +48,94 @@ jobs:
       - name: Known-vulnerability check on dependencies
         run: bun audit --audit-level=high
         continue-on-error: true
+
+  # The same server tests again, this time on a real PostgreSQL 17 server (the kind Supabase runs),
+  # then a full backup -> restore -> compare round trip with the real command-line tools.
+  real-postgres:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: owtest
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    env:
+      # Throwaway database that only exists for this job. Not a real secret.
+      TEST_DATABASE_URL: postgres://postgres:postgres@localhost:5432/owtest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - uses: oven-sh/setup-bun@v2
+
+      - name: Install (exact versions from bun.lock)
+        run: bun install --frozen-lockfile
+
+      - name: Server tests on real PostgreSQL (access rules, sign-in, audit log, files, backup)
+        run: bun run test:postgres
+
+      - name: Database check on real PostgreSQL
+        run: node scripts/check-database.mjs
+        env:
+          DATABASE_URL: ${{ env.TEST_DATABASE_URL }}
+
+      - name: Back up, restore into a new empty database, and compare every table
+        env:
+          DATABASE_URL: ${{ env.TEST_DATABASE_URL }}
+          BACKUP_PASSPHRASE: ci-only-passphrase-for-a-throwaway-database
+        run: |
+          node scripts/backup-database.mjs --out "$RUNNER_TEMP/backup" --require-passphrase
+          FILE=$(ls "$RUNNER_TEMP"/backup/*.json.gz | head -1)
+          PGPASSWORD=postgres psql -h localhost -U postgres -c "CREATE DATABASE owrestore"
+          RESTORE_URL=postgres://postgres:postgres@localhost:5432/owrestore
+          DATABASE_URL=$RESTORE_URL node scripts/restore-database.mjs "$FILE" --yes
+          node scripts/compare-databases.mjs "$TEST_DATABASE_URL" "$RESTORE_URL"
+
+  # The real site and server, driven in three browser engines: Chrome, Firefox and Safari's engine
+  # (WebKit), on desktop and on phone-sized screens. It signs in as every role, opens the main
+  # screens, works the task lists, sends an email with a file and downloads it, and checks that
+  # nothing sticks out past the edge of a phone screen.
+  browsers:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - uses: oven-sh/setup-bun@v2
+
+      - name: Install (exact versions from bun.lock)
+        run: bun install --frozen-lockfile
+
+      - name: Install Chrome, Firefox and Safari's engine (WebKit)
+        run: npx playwright install --with-deps chromium firefox webkit
+
+      - name: Build the site
+        run: bun run build
+
+      - name: Browser tests (6 browser and screen-size combinations)
+        run: npx playwright test
+
+      - name: Keep the report if something failed
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: browser-test-report
+          path: |
+            playwright-report
+            test-results
+          retention-days: 7

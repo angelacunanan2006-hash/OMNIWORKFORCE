@@ -1,5 +1,4 @@
 import db from "../config/db.js";
-import { ROLES } from "../constants/roles.js";
 
 const SELECT = `
   SELECT t.id, t.assigned_to, t.assigned_by, t.title, t.description, t.category, t.priority,
@@ -37,14 +36,14 @@ const AgentTask = {
     return rows[0] || null;
   },
 
-  async listAssignableAgents() {
+  async listAssignable(roles) {
     const { rows } = await db.query(
-      `SELECT u.id, u.email, COALESCE(has.display_name, u.email) AS name
+      `SELECT u.id, u.email, u.role, COALESCE(has.display_name, u.email) AS name
        FROM users u
        LEFT JOIN human_agent_status has ON has.user_id = u.id
-       WHERE u.role = $1
-       ORDER BY u.email ASC`,
-      [ROLES.EMPLOYEE]
+       WHERE u.role = ANY($1::text[])
+       ORDER BY u.role ASC, u.email ASC`,
+      [roles]
     );
     return rows;
   },

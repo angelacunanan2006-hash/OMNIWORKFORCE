@@ -144,7 +144,7 @@ const MATRIX = [
   ["POST", "/api/job-postings", {}, [ADMIN]],
   ["POST", "/api/posts", { body: "" }, [ADMIN, HR, PAYROLL]],
   ["DELETE", "/api/posts/999999", undefined, [ADMIN]],
-  ["GET", "/api/agent-tasks", undefined, [ADMIN, HR, EMPLOYEE]],
+  ["GET", "/api/agent-tasks", undefined, [ADMIN, HR, EMPLOYEE, REC, PAYROLL]], // every role has its own queue
   ["POST", "/api/agent-tasks", {}, [ADMIN, HR]],
   ["GET", "/api/agent-tasks/agents", undefined, [ADMIN, HR]],
   // open to every signed-in role

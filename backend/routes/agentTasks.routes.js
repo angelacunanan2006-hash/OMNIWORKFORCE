@@ -7,8 +7,9 @@ import { auditRoute } from "../services/audit.js";
 
 const router = Router();
 
-// The agent sees only their own queue; Admin and HR see everyone's and can assign work.
-const canSeeTasks = requireRole(ROLES.EMPLOYEE, ROLES.ADMIN, ROLES.RECRUITERS_HR);
+// Every role has its own queue and sees only its own tasks; Admin and HR also see everyone's and can
+// assign work (HR cannot assign upwards to Admin; the controller checks that).
+const canSeeTasks = requireRole(ROLES.EMPLOYEE, ROLES.RECRUITMENT, ROLES.PAYROLL, ROLES.ADMIN, ROLES.RECRUITERS_HR);
 const canAssignTasks = requireRole(ROLES.ADMIN, ROLES.RECRUITERS_HR);
 
 router.get("/", requireAuth, canSeeTasks, agentTasksController.list);

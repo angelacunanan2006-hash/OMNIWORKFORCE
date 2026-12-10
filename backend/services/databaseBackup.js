@@ -66,22 +66,64 @@ export async function listBackupTables(queryable) {
 
 const checksumOf = (tables) => crypto.createHash("sha256").update(JSON.stringify(tables)).digest("hex");
 
-/** Reads every table into one plain object. */
-export async function createBackup(queryable, { now = new Date() } = {}) {
-  const names = await listBackupTables(queryable);
-  const tables = {};
-  for (const name of names) {
-    const { rows } = await queryable.query(`SELECT to_jsonb(t) AS row FROM ${quote(name)} t ORDER BY t.ctid`);
-    tables[name] = rows.map((entry) => entry.row);
+/** The primary-key columns of each table, so rows can be saved in a stable, repeatable order. */
+async function primaryKeyColumns(queryable) {
+  const { rows } = await queryable.query(
+    `SELECT c.relname AS table_name, array_agg(a.attname::text ORDER BY k.ord) AS columns
+       FROM pg_index i
+       JOIN pg_class c ON c.oid = i.indrelid
+       JOIN pg_namespace n ON n.oid = c.relnamespace AND n.nspname = 'public'
+       CROSS JOIN LATERAL unnest(i.indkey::int2[]) WITH ORDINALITY AS k(attnum, ord)
+       JOIN pg_attribute a ON a.attrelid = c.oid AND a.attnum = k.attnum
+      WHERE i.indisprimary
+      GROUP BY c.relname`
+  );
+  return new Map(rows.map((row) => [row.table_name, row.columns]));
+}
+
+/**
+ * Reads every table into one plain object. Rows are saved in primary-key order, so two copies of the
+ * same data always come out identical.
+ *
+ * Pass ownConnection (the app's shared database object) to read all tables inside ONE snapshot of
+ * the database: the copy is then consistent even while people keep using the app. Without it the
+ * given connection is used as it is (a single client, or a test database).
+ */
+export async function createBackup(queryable, { now = new Date(), ownConnection = false } = {}) {
+  const client = ownConnection ? await queryable.connect() : queryable;
+  let inSnapshot = false;
+  try {
+    if (ownConnection) {
+      await client.query("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY");
+      inSnapshot = true;
+    }
+    const names = await listBackupTables(client);
+    const keys = await primaryKeyColumns(client);
+    const tables = {};
+    for (const name of names) {
+      const columns = keys.get(name);
+      const order = columns?.length ? columns.map((column) => `t.${quote(column)}`).join(", ") : "t.ctid";
+      const { rows } = await client.query(`SELECT to_jsonb(t) AS row FROM ${quote(name)} t ORDER BY ${order}`);
+      tables[name] = rows.map((entry) => entry.row);
+    }
+    if (inSnapshot) {
+      await client.query("COMMIT");
+      inSnapshot = false;
+    }
+    return {
+      format: BACKUP_FORMAT,
+      version: BACKUP_VERSION,
+      createdAt: now.toISOString(),
+      rowCounts: Object.fromEntries(names.map((name) => [name, tables[name].length])),
+      checksum: checksumOf(tables),
+      tables,
+    };
+  } catch (error) {
+    if (inSnapshot) await client.query("ROLLBACK").catch(() => {});
+    throw error;
+  } finally {
+    if (ownConnection) client.release();
   }
-  return {
-    format: BACKUP_FORMAT,
-    version: BACKUP_VERSION,
-    createdAt: now.toISOString(),
-    rowCounts: Object.fromEntries(names.map((name) => [name, tables[name].length])),
-    checksum: checksumOf(tables),
-    tables,
-  };
 }
 
 /** Compresses the backup, and encrypts it too when a passphrase is given. */

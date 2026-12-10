@@ -1,13 +1,16 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { ROLES } from "../constants/roles.js";
 import {
+  ROLES_WITH_TASKS,
   TASK_CATEGORIES,
   parseTaskId,
+  rolesAssignableBy,
   summarizeTasks,
   validateNewTask,
   validateStatus,
 } from "./agentTaskRules.js";
-import { DEMO_AGENT_TASKS, demoTasksAreValid } from "./agentTaskSeed.js";
+import { DEMO_AGENT_TASKS, DEMO_TASKS_BY_ROLE, demoTasksAreValid } from "./agentTaskSeed.js";
 
 const good = { assignedTo: 7, title: "Call back 5 members", category: "Customer Queue", priority: "High" };
 
@@ -69,5 +72,30 @@ test("the summary counts open, finished and overdue work", () => {
 test("the demo BPO tasks are all valid and cover the main kinds of agent work", () => {
   assert.equal(demoTasksAreValid(), true);
   const kinds = new Set(DEMO_AGENT_TASKS.map((task) => task[2]));
-  assert.deepEqual([...kinds].sort(), [...TASK_CATEGORIES].sort());
+  for (const kind of ["Customer Queue", "Quality & Coaching", "Training & Compliance", "Back-office", "Scheduling"]) {
+    assert.ok(kinds.has(kind), `the agent's list is missing ${kind}`);
+  }
+});
+
+test("every role has its own demo task list, and together they use every category", () => {
+  assert.deepEqual(Object.keys(DEMO_TASKS_BY_ROLE).sort(), [...ROLES_WITH_TASKS].sort());
+  for (const [role, list] of Object.entries(DEMO_TASKS_BY_ROLE)) {
+    assert.ok(list.length >= 6, `${role} should have a realistic list`);
+    const statuses = new Set(list.map((task) => task[4]));
+    assert.ok(statuses.has("To Do") && statuses.has("Done"), `${role} should show open and finished work`);
+    const titles = list.map((task) => task[0]);
+    assert.equal(new Set(titles).size, titles.length, `${role} has a repeated title`);
+  }
+  const used = new Set(Object.values(DEMO_TASKS_BY_ROLE).flatMap((list) => list.map((task) => task[2])));
+  assert.deepEqual([...used].sort(), [...TASK_CATEGORIES].sort());
+});
+
+test("who can give work to whom: Admin to everyone, HR to staff but never up to Admin", () => {
+  assert.deepEqual(rolesAssignableBy(ROLES.ADMIN).sort(), [...ROLES_WITH_TASKS].sort());
+  const fromHr = rolesAssignableBy(ROLES.RECRUITERS_HR);
+  assert.ok(fromHr.includes(ROLES.EMPLOYEE) && fromHr.includes(ROLES.RECRUITMENT) && fromHr.includes(ROLES.PAYROLL));
+  assert.equal(fromHr.includes(ROLES.ADMIN), false);
+  for (const role of [ROLES.EMPLOYEE, ROLES.RECRUITMENT, ROLES.PAYROLL]) {
+    assert.deepEqual(rolesAssignableBy(role), []);
+  }
 });

@@ -74,6 +74,8 @@ export default function Sidebar({ role, activeNav, switchNavTab, compact = false
 					{section("Workspace")}
 					{item("main-dash", role === ROLES.RECRUITERS_HR ? "Recruitment Dashboard" : role ? `${role} Dashboard` : "Dashboard", dashboardIcon)}
 					{role === ROLES.EMPLOYEE && item("employee-tasks", "My Tasks", tasksIcon)}
+					{role === ROLES.RECRUITMENT && item("recruitment-tasks", "My Tasks", tasksIcon)}
+					{role === ROLES.PAYROLL && item("payroll-tasks", "My Tasks", tasksIcon)}
 					{role === ROLES.RECRUITERS_HR && item("hr-users", "Users & Profiles Directory", usersIcon)}
 					{role === ROLES.RECRUITERS_HR && item("hr-candidates", "HR & Recruiters Dashboard", usersIcon)}
 					{role === ROLES.RECRUITERS_HR && item("hr-tasks", "Team Tasks", tasksIcon)}

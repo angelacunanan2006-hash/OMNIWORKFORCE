@@ -7,7 +7,10 @@ import { mockFetch } from "../../test/helpers";
 
 const AUTH = { Authorization: "Bearer test-token" };
 const OPTIONS = {
-  categories: ["Customer Queue", "Quality & Coaching", "Training & Compliance", "Back-office", "Scheduling"],
+  categories: [
+    "Customer Queue", "Quality & Coaching", "Training & Compliance", "Back-office", "Scheduling",
+    "Recruitment & Hiring", "Payroll & Benefits", "HR & People Ops", "Operations & Admin",
+  ],
   priorities: ["Low", "Normal", "High", "Urgent"],
 };
 
@@ -40,7 +43,14 @@ function fakeTaskServer(initial) {
   const fetchMock = mockFetch((url, options) => {
     const method = options.method || "GET";
     if (url === "/api/agent-tasks" && method === "GET") return { tasks: state.tasks, summary: summary(), options: OPTIONS };
-    if (url === "/api/agent-tasks/agents") return { agents: [{ id: 5, name: "Maria Santos", email: "employee@omniworkforce.ph" }] };
+    if (url === "/api/agent-tasks/agents") {
+      return {
+        agents: [
+          { id: 5, name: "Maria Santos", email: "employee@omniworkforce.ph", role: "Agent/Employee" },
+          { id: 6, name: "Paolo Reyes", email: "payroll@omniworkforce.ph", role: "Payroll Officers" },
+        ],
+      };
+    }
     const patch = url.match(/^\/api\/agent-tasks\/(\d+)\/status$/);
     if (patch && method === "PATCH") {
       const { status } = JSON.parse(options.body);
@@ -128,9 +138,61 @@ describe("My Tasks (agent)", () => {
   });
 });
 
+describe("My Tasks (Recruitment and Payroll)", () => {
+  for (const [role, intro] of [
+    [ROLES.RECRUITMENT, /hiring work/i],
+    [ROLES.PAYROLL, /payroll work/i],
+  ]) {
+    it(`${role} gets their own queue, with their department's wording and no assigning`, async () => {
+      fakeTaskServer([makeTask(1, "Send this week's job offers", "To Do", { category: "Recruitment & Hiring" })]);
+      render(<AgentTasksView role={role} authHeader={AUTH} showToast={() => {}} />);
+
+      expect(await screen.findByText("Send this week's job offers")).toBeTruthy();
+      expect(screen.getByRole("heading", { name: "My Tasks" })).toBeTruthy();
+      expect(screen.getByText(intro)).toBeTruthy();
+      expect(screen.getByRole("button", { name: "Start" })).toBeTruthy();
+      expect(screen.queryByText("Assign a task")).toBeNull();
+    });
+  }
+});
+
 describe("Team Tasks (managers)", () => {
+  it("a manager works their own tasks, and can show only those", async () => {
+    const showToast = vi.fn();
+    const { state } = fakeTaskServer([
+      makeTask(1, "Review the audit log", "To Do", { is_mine: true, assignee_name: "Admin" }),
+      makeTask(2, "Call back 5 members", "To Do", { is_mine: false }),
+    ]);
+    render(<AgentTasksView role={ROLES.ADMIN} authHeader={AUTH} showToast={showToast} />);
+    await screen.findByText("Review the audit log");
+
+    // only their own task has a Start button; the agent's task does not
+    expect(screen.getAllByRole("button", { name: "Start" }).length).toBe(1);
+    expect(screen.getByText("Assigned to you")).toBeTruthy();
+
+    await userEvent.click(screen.getByRole("tab", { name: "Assigned to me" }));
+    expect(screen.queryByText("Call back 5 members")).toBeNull();
+    expect(screen.getByText("Review the audit log")).toBeTruthy();
+
+    await userEvent.click(screen.getByRole("button", { name: "Start" }));
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith("Task moved to In Progress."));
+    expect(state.patched).toEqual({ id: 1, status: "In Progress" });
+  });
+
+  it("picking a Payroll person pre-selects the Payroll & Benefits category", async () => {
+    fakeTaskServer(TASKS);
+    render(<AgentTasksView role={ROLES.RECRUITERS_HR} authHeader={AUTH} showToast={() => {}} />);
+    await screen.findByText("Assign a task");
+    await waitFor(() => expect(screen.getByRole("option", { name: /Paolo Reyes/ })).toBeTruthy());
+
+    await userEvent.selectOptions(screen.getByLabelText("Give to"), "6");
+    expect(screen.getByLabelText("Category").value).toBe("Payroll & Benefits");
+    await userEvent.selectOptions(screen.getByLabelText("Give to"), "5");
+    expect(screen.getByLabelText("Category").value).toBe("Customer Queue");
+  });
+
   for (const role of [ROLES.ADMIN, ROLES.RECRUITERS_HR]) {
-    it(`${role} can assign work but has no Start/Done buttons`, async () => {
+    it(`${role} can assign work but has no Start/Done buttons on other people's tasks`, async () => {
       fakeTaskServer(TASKS);
       render(<AgentTasksView role={role} authHeader={AUTH} showToast={() => {}} />);
 
@@ -152,7 +214,7 @@ describe("Team Tasks (managers)", () => {
     expect(assign.disabled).toBe(true);
 
     await waitFor(() => expect(screen.getByRole("option", { name: /Maria Santos/ })).toBeTruthy());
-    await userEvent.selectOptions(screen.getByLabelText("Agent"), "5");
+    await userEvent.selectOptions(screen.getByLabelText("Give to"), "5");
     expect(assign.disabled).toBe(true); // still needs a title
     await userEvent.type(screen.getByLabelText("Task"), "Review escalated tickets");
     expect(assign.disabled).toBe(false);
@@ -176,7 +238,7 @@ describe("Team Tasks (managers)", () => {
     await screen.findByText("Assign a task");
     await waitFor(() => expect(screen.getByRole("option", { name: /Maria Santos/ })).toBeTruthy());
 
-    await userEvent.selectOptions(screen.getByLabelText("Agent"), "5");
+    await userEvent.selectOptions(screen.getByLabelText("Give to"), "5");
     await userEvent.type(screen.getByLabelText("Task"), "Review escalated tickets");
     await userEvent.click(screen.getByRole("button", { name: "Assign task" }));
 

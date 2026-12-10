@@ -10,6 +10,8 @@
     "test": "npm run test:server && npm run test:ui",
     "test:server": "node --experimental-test-module-mocks --test backend/services/*.test.js backend/config/*.test.js backend/integration/*.test.js src/utils/*.test.js",
     "test:ui": "vitest run",
+    "test:e2e": "vite build && playwright test",
+    "test:postgres": "node --experimental-test-module-mocks --test --test-concurrency=1 backend/services/*.test.js backend/config/*.test.js backend/integration/*.test.js src/utils/*.test.js",
     "preview": "vite preview",
     "clean": "rm -rf dist server.js",
     "lint": "tsc --noEmit",
@@ -43,6 +45,7 @@
     "ws": "^8.23.1"
   },
   "devDependencies": {
+    "@playwright/test": "^1.65.2",
     "@testing-library/dom": "^10.4.2",
     "@testing-library/react": "^16.3.3",
     "@testing-library/user-event": "^14.6.14",

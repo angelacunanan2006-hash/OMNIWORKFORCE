@@ -7,6 +7,8 @@
  * The database address comes from DATABASE_URL (your .env file or the environment). It is never
  * printed. The file is written to ./backups with owner-only permissions. Keep it somewhere private:
  * it holds people's data, password hashes and the files people attached.
+ *
+ * --require-passphrase   refuse to write an unlocked file (the scheduled GitHub backup uses this)
  */
 import "dotenv/config";
 import fs from "node:fs";
@@ -16,6 +18,7 @@ const args = process.argv.slice(2);
 const outIndex = args.indexOf("--out");
 const outDir = path.resolve(outIndex >= 0 && args[outIndex + 1] ? args[outIndex + 1] : "backups");
 const allowDemo = args.includes("--allow-demo");
+const requirePassphrase = args.includes("--require-passphrase");
 const passphrase = process.env.BACKUP_PASSPHRASE || "";
 
 const fail = (message) => {
@@ -28,6 +31,9 @@ console.log("OmniWorkforce database backup\n");
 const { default: db, ensureDatabaseReady } = await import("../backend/config/db.js");
 const { createBackup, serializeBackup, MIN_PASSPHRASE_LENGTH } = await import("../backend/services/databaseBackup.js");
 
+if (requirePassphrase && !passphrase) {
+  fail("This run needs BACKUP_PASSPHRASE (a long passphrase) so the file is locked. Nothing was saved.");
+}
 if (passphrase && passphrase.length < MIN_PASSPHRASE_LENGTH) {
   fail(`BACKUP_PASSPHRASE must be at least ${MIN_PASSPHRASE_LENGTH} characters.`);
 }
@@ -39,7 +45,7 @@ try {
     fail("DATABASE_URL is missing or could not be reached, so there is only the temporary demo database. Nothing worth saving. Check it with: npm run db:check");
   }
 
-  const backup = await createBackup(db);
+  const backup = await createBackup(db, { ownConnection: true });
   if (!Object.keys(backup.tables).length && !allowDemo) {
     fail("This database has no OmniWorkforce tables yet (has the app ever run against it?). Nothing to save.");
   }

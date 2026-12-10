@@ -347,7 +347,7 @@ CREATE INDEX IF NOT EXISTS idx_rate_limit_hits_reset_at ON rate_limit_hits (rese
 -- ---------------------------------------------------------------------------
 -- BPO work queue: the day-to-day tasks a contact-centre agent works through
 -- (customer queue, QA coaching, compliance training, back-office, scheduling).
--- Admin and HR assign them; the agent moves them To Do -> In Progress -> Done.
+-- Admin and HR assign them; whoever holds a task moves it To Do -> In Progress -> Done.
 -- ---------------------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS agent_tasks (
   id           BIGSERIAL PRIMARY KEY,
@@ -356,7 +356,8 @@ CREATE TABLE IF NOT EXISTS agent_tasks (
   title        TEXT NOT NULL,
   description  TEXT NOT NULL DEFAULT '',
   category     TEXT NOT NULL DEFAULT 'Customer Queue'
-    CHECK (category IN ('Customer Queue', 'Quality & Coaching', 'Training & Compliance', 'Back-office', 'Scheduling')),
+    CHECK (category IN ('Customer Queue', 'Quality & Coaching', 'Training & Compliance', 'Back-office', 'Scheduling',
+                        'Recruitment & Hiring', 'Payroll & Benefits', 'HR & People Ops', 'Operations & Admin')),
   priority     TEXT NOT NULL DEFAULT 'Normal' CHECK (priority IN ('Low', 'Normal', 'High', 'Urgent')),
   status       TEXT NOT NULL DEFAULT 'To Do' CHECK (status IN ('To Do', 'In Progress', 'Done')),
   due_at       TIMESTAMPTZ,
