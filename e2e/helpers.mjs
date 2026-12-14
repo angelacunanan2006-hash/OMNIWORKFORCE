@@ -14,9 +14,16 @@ export const ACCOUNTS = {
 // Messages that only say "a request answered 4xx" or "a live connection could not open" are not page bugs.
 const NOISE = /failed to load resource|websocket|net::err|status of 40\d|the server responded/i;
 
+// The test setup gives every project its own "visitor address" header (see playwright.config.mjs). That header
+// is meant for OmniWorkforce only, but the browser would also add it to the Google Fonts requests when the
+// computer has internet, and Google answers those with a CORS error. The fonts are not part of what is
+// tested (the site falls back to system fonts), so those two hosts are simply not contacted.
+const THIRD_PARTY_FONTS = /^https:\/\/fonts\.(googleapis|gstatic)\.com\//;
+
 /** Collects real page problems: uncaught errors and console errors that are not plain network noise. */
 export function watchForPageErrors(page) {
   const problems = [];
+  page.route(THIRD_PARTY_FONTS, (route) => route.abort());
   page.on("pageerror", (error) => problems.push(`uncaught: ${error.message}`));
   page.on("console", (message) => {
     if (message.type() === "error" && !NOISE.test(message.text())) problems.push(`console: ${message.text()}`);
