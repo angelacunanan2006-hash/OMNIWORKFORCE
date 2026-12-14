@@ -243,6 +243,40 @@ export function getQuickActionsForRole(role) {
   return ALL_ACTIONS.filter((action) => action.roles.includes(effectiveRole));
 }
 
+// The four cards on the welcome screen. Each role sees the things it does most often, in this order;
+// a role with no list here falls back to the first four actions it is allowed to use.
+const STARTER_IDS = {
+  [ROLES.EMPLOYEE]: ["my-payslip", "board-summary", "inbox-check", "open-ticket"],
+  [ROLES.PAYROLL]: ["payroll-summary", "payroll-flagged", "inbox-check", "board-summary"],
+  [ROLES.RECRUITERS_HR]: ["pipeline-list", "open-roles", "analytics-hr", "inbox-check"],
+  [ROLES.RECRUITMENT]: ["pipeline-list", "open-roles", "add-candidate", "inbox-check"],
+  [ROLES.ADMIN]: ["overview", "admin-approvals", "payroll-summary", "support-tickets"],
+};
+
+export function getStarterActionsForRole(role) {
+  const allowed = getQuickActionsForRole(role);
+  const wanted = STARTER_IDS[role || ROLES.EMPLOYEE] || [];
+  const picked = wanted.map((id) => allowed.find((action) => action.id === id)).filter(Boolean);
+  for (const action of allowed) {
+    if (picked.length >= 4) break;
+    if (!picked.includes(action)) picked.push(action);
+  }
+  return picked.slice(0, 4);
+}
+
+// One plain sentence about what the assistant can do for this role (it only covers what the role may do).
+const WELCOME_TOPICS = {
+  [ROLES.EMPLOYEE]: "your payslips, Main Board, department mail, and support tickets",
+  [ROLES.PAYROLL]: "payroll runs and records, Main Board, department mail, and support tickets",
+  [ROLES.RECRUITERS_HR]: "the hiring pipeline, job postings, payslips, Main Board, mail, and support tickets",
+  [ROLES.RECRUITMENT]: "the hiring pipeline, job postings, payslips, Main Board, mail, and support tickets",
+  [ROLES.ADMIN]: "staff, hiring, payroll, Main Board, mail, and support tickets",
+};
+
+export function getWelcomeTopics(role) {
+  return WELCOME_TOPICS[role] || WELCOME_TOPICS[ROLES.EMPLOYEE];
+}
+
 export function getQuickActionCategories(role) {
   const actions = getQuickActionsForRole(role);
   const ordered = ["All", "Overview", "HR & Hiring", "Payroll", "Comms"];

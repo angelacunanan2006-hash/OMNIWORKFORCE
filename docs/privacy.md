@@ -22,6 +22,7 @@ person see, correct and object to the handling of their data.
 | Department emails and Main Board posts | `emails_sent`, `posts` | Company communication | Recipients, or everyone for the board |
 | Support tickets and messages | `support_*` | Help for staff | The requester and the support team |
 | Notifications | `notifications` | Telling a person something happened | That person |
+| AI assistant chat history: the person's questions, the assistant's answers, the names (not contents) of files attached | `ai_conversations`, `ai_conversation_messages` | Letting a person reopen an earlier chat | Only that person (not even Admin Office can open another person's chats in the app) |
 | Audit log (who did what, when, from which IP) | `audit_logs` | Accountability and security | Admin Office |
 
 The system has no fields for biometrics, health data or location tracking. Staff can attach files to
@@ -39,6 +40,7 @@ the environment variables in the last column.
 | Read notifications | 6 months | Deleted | `RETENTION_READ_NOTIFICATION_MONTHS` |
 | Expired password-reset links | 7 days | Deleted | fixed |
 | AI assistant approval cards | 1 day | Deleted | fixed |
+| AI assistant chat history | 6 months since the last message | Whole chat deleted | `RETENTION_AI_CHAT_MONTHS` |
 | Expired rate-limit counters | 1 day | Deleted | fixed |
 | Payslips | 5 years | **Report only.** Payroll is a financial record; decide with your adviser | `RETENTION_PAYROLL_YEARS` |
 | Audit log | 24 months | **Report only.** The log cannot be edited or deleted from the app; archive it outside the database if it must shrink | `RETENTION_AUDIT_MONTHS` |
@@ -116,6 +118,12 @@ short deadline, so decide quickly who is responsible. A starting checklist:
   backup rotation short, and re-run an erase after restoring an old backup.
 - Files attached to emails and posts are not scanned or erased by *Erase now*. If a person's own
   documents were attached, remove those emails or posts separately.
+- A person can delete any of their own chats, or all of them, from the History panel in the
+  assistant. The Admin export includes a person's chat history and *Erase now* deletes it.
+- Files attached to an assistant question are sent to Google's Gemini service so it can read them,
+  and are **not stored** by OmniWorkforce: only the file name and size stay in the chat history.
+  The assistant reads a file for that one message, so a follow-up question needs the file attached
+  again. Staff should not attach files with data that is not needed for the task.
 - The AI assistant sends the text of the request it is answering to Google's Gemini service.
   Staff should not paste data into it that is not needed for the task, and the company should
   check that Google's terms suit its privacy notice.

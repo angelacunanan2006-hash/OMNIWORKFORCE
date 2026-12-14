@@ -7,6 +7,9 @@ import { EASE_OUT, SPRING_SNAPPY } from "../shared/MotionPrimitives";
 import { useAiAgentSession } from "./AiAgentSessionContext";
 import AgentMessageContent from "./AgentMessageContent";
 import AiApprovalCard from "./AiApprovalCard";
+import AiHistoryPanel from "./AiHistoryPanel";
+import AiAttachmentTray, { AiAttachButton, SentAttachments } from "./AiAttachmentTray";
+import { useAiAttachments } from "./useAiAttachments";
 import SlashCommandMenu from "./SlashCommandMenu";
 import { getDashboardMeta, getQuickActionsForRole } from "./aiAgentCatalog";
 import "./AiAgentSideDock.css";
@@ -28,8 +31,18 @@ export default function AiAgentSideDock({
     retryMessage,
     clearSession,
     decideApproval,
+    conversationId,
+    conversations,
+    historyLoading,
+    historyError,
+    loadHistory,
+    openConversation,
+    deleteConversation,
+    deleteAllHistory,
   } = useAiAgentSession();
 
+  const attachments = useAiAttachments();
+  const [historyOpen, setHistoryOpen] = useState(false);
   const [input, setInput] = useState("");
   const [filterOpen, setFilterOpen] = useState(false);
   const [filterQuery, setFilterQuery] = useState("");
@@ -71,14 +84,30 @@ export default function AiAgentSideDock({
     setInput("");
     setFilterQuery("");
     setActionsMenuOpen(false);
+    setHistoryOpen(false);
+    attachments.clear();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [email, role]);
 
-  const handleSubmitText = (textToSend) => {
+  const canSend = Boolean(input.trim()) || attachments.items.length > 0;
+
+  const handleSubmitText = async (textToSend) => {
     const clean = (textToSend ?? input).trim();
-    if (!clean || streaming) return;
+    const hasFiles = !textToSend && attachments.items.length > 0;
+    if ((!clean && !hasFiles) || streaming) return;
+    let files = [];
+    if (hasFiles) {
+      try {
+        files = await attachments.take();
+      } catch (err) {
+        attachments.setError(err?.message || "Could not read the file.");
+        return;
+      }
+    }
     if (!textToSend) setInput("");
     setActionsMenuOpen(false);
-    sendMessage(clean, { dashboardContext: dashboardMeta.label });
+    setHistoryOpen(false);
+    sendMessage(clean, { dashboardContext: dashboardMeta.label, attachments: files });
   };
 
   const handleSelectAction = (action) => {
@@ -180,20 +209,47 @@ export default function AiAgentSideDock({
           >
             Search
           </button>
+          <button
+            type="button"
+            className={`ai-dock-link-btn ${historyOpen ? "active" : ""}`}
+            aria-expanded={historyOpen}
+            onClick={() => setHistoryOpen((prev) => !prev)}
+          >
+            History
+          </button>
           {messages.length > 0 && (
             <button
               type="button"
               className="ai-dock-link-btn"
               onClick={() => {
                 clearSession();
+                attachments.clear();
                 setFilterQuery("");
+                setHistoryOpen(false);
               }}
             >
-              Clear
+              New chat
             </button>
           )}
         </div>
       </div>
+
+      <AiHistoryPanel
+        compact
+        open={historyOpen}
+        onClose={() => setHistoryOpen(false)}
+        conversations={conversations}
+        currentId={conversationId}
+        loading={historyLoading}
+        error={historyError}
+        busy={streaming}
+        onLoad={loadHistory}
+        onOpen={async (id) => {
+          if (await openConversation(id)) setHistoryOpen(false);
+        }}
+        onDelete={deleteConversation}
+        onDeleteAll={deleteAllHistory}
+      />
 
       {filterOpen && (
         <div className="ai-dock-search-bar">
@@ -319,7 +375,10 @@ export default function AiAgentSideDock({
                     )}
 
                     {msg.role === "user" ? (
-                      <p className="ai-dock-user-text">{msg.text}</p>
+                      <>
+                        {msg.text ? <p className="ai-dock-user-text">{msg.text}</p> : null}
+                        <SentAttachments attachments={msg.attachments} />
+                      </>
                     ) : msg.text ? (
                       <AgentMessageContent
                         text={msg.text}
@@ -353,7 +412,7 @@ export default function AiAgentSideDock({
                               {copiedId === msg.id ? "Copied" : "Copy"}
                             </button>
                           )}
-                          {(msg.isError || isStoppedMsg) && msg.sourcePrompt && (
+                          {(msg.isError || isStoppedMsg) && msg.sourcePrompt !== undefined && (
                             <button
                               type="button"
                               className="ai-msg-util-btn is-retry"
@@ -431,9 +490,19 @@ export default function AiAgentSideDock({
             </Icon>
             <span>Quick actions</span>
           </button>
+          <AiAttachButton compact onPick={attachments.add} disabled={streaming || attachments.items.length >= 3} />
         </div>
+        <AiAttachmentTray items={attachments.items} error={attachments.error} onRemove={attachments.remove} disabled={streaming} />
         <form
           className="ai-dock-composer"
+          onDragOver={(event) => {
+            if (event.dataTransfer?.types?.includes("Files")) event.preventDefault();
+          }}
+          onDrop={(event) => {
+            if (!event.dataTransfer?.files?.length) return;
+            event.preventDefault();
+            if (!streaming) attachments.add(event.dataTransfer.files);
+          }}
           onSubmit={(event) => {
             event.preventDefault();
             if (streaming) {
@@ -446,11 +515,17 @@ export default function AiAgentSideDock({
           <textarea
             ref={textareaRef}
             rows={2}
-            placeholder="Ask OmniWorkforce AI anything…"
+            placeholder={attachments.items.length ? "Add a question about the files (optional)…" : "Ask OmniWorkforce AI anything…"}
             aria-label="Ask OmniWorkforce AI Agent"
             value={input}
             onChange={(event) => setInput(event.target.value)}
             onKeyDown={handleKeyDown}
+            onPaste={(event) => {
+              if (event.clipboardData?.files?.length && !streaming) {
+                event.preventDefault();
+                attachments.add(event.clipboardData.files);
+              }
+            }}
             disabled={streaming}
           />
           {streaming ? (
@@ -469,8 +544,8 @@ export default function AiAgentSideDock({
             <motion.button
               type="submit"
               className="btn-primary ai-dock-send-btn"
-              disabled={!input.trim()}
-              whileTap={input.trim() ? { scale: 0.95 } : undefined}
+              disabled={!canSend}
+              whileTap={canSend ? { scale: 0.95 } : undefined}
               aria-label="Send to AI Agent"
             >
               <Icon style={{ width: 14, height: 14 }}>

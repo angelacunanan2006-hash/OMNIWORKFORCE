@@ -1,6 +1,8 @@
 import { asyncHandler } from "../middleware/asyncHandler.js";
 import { executeTool, runWorkforceAgent, runWorkforceAgentStream } from "../services/aiAgent.service.js";
 import { settleApproval } from "../services/aiApproval.js";
+import { DEFAULT_FILE_QUESTION, describeAttachments, prepareAiAttachments } from "../services/aiAttachments.js";
+import { deleteAllConversations, deleteConversation, getConversation, listConversations, saveTurn } from "../services/aiConversations.js";
 import { recordAudit } from "../services/audit.js";
 import { ROLES } from "../constants/roles.js";
 
@@ -63,28 +65,72 @@ export const getCapabilities = asyncHandler(async (req, res) => {
   });
 });
 
+/**
+ * Reads and checks the body of a chat request (shared by the normal and the streaming reply).
+ * @returns {{ error: string } | { message: string, history: unknown, dashboardContext: string, files: object[], conversationId: string }}
+ */
+function readChatRequest(body) {
+  const { message, history, dashboardContext, attachments, conversationId } = body || {};
+
+  const prepared = prepareAiAttachments(attachments);
+  if (prepared.error) return { error: prepared.error };
+
+  const text = typeof message === "string" ? message.trim() : "";
+  if (!text && prepared.files.length === 0) return { error: "Please enter a message for the AI agent." };
+  if (text.length > 4000) return { error: "Message is too long (maximum 4,000 characters)." };
+
+  return {
+    message: text || DEFAULT_FILE_QUESTION,
+    history,
+    dashboardContext: typeof dashboardContext === "string" ? dashboardContext.trim().slice(0, 120) : "",
+    files: prepared.files,
+    conversationId: typeof conversationId === "string" ? conversationId.slice(0, 80) : "",
+  };
+}
+
+/** Files are sent to Google's Gemini service, so a use is logged (counts and kinds only, never names or contents). */
+async function auditAttachments(req, files) {
+  if (!files.length) return;
+  await recordAudit(req, {
+    action: "ai_agent.attachments",
+    details: { via: "ai_assistant", files: files.length, kinds: [...new Set(files.map((f) => f.kind))].join(","), bytes: files.reduce((sum, f) => sum + f.size, 0) },
+  });
+}
+
+/** Saves the finished turn to the person's history. A failure here never spoils the answer itself. */
+async function rememberTurn(req, request, result) {
+  try {
+    return await saveTurn({
+      user: req.user,
+      conversationId: request.conversationId,
+      userText: request.message === DEFAULT_FILE_QUESTION && request.files.length ? "" : request.message,
+      attachments: describeAttachments(request.files),
+      reply: result.reply,
+      actions: result.actions,
+      followUps: result.followUps,
+    });
+  } catch (err) {
+    console.error("AI Agent history not saved:", err?.message || err);
+    return null;
+  }
+}
+
 export const chat = asyncHandler(async (req, res) => {
-  const { message, history, dashboardContext } = req.body || {};
-
-  if (typeof message !== "string" || !message.trim()) {
-    return res.status(400).json({ error: "Please enter a message for the AI agent." });
-  }
-  if (message.trim().length > 4000) {
-    return res.status(400).json({ error: "Message is too long (maximum 4,000 characters)." });
-  }
-
-  const safeContext =
-    typeof dashboardContext === "string" ? dashboardContext.trim().slice(0, 120) : "";
+  const request = readChatRequest(req.body);
+  if (request.error) return res.status(400).json({ error: request.error });
+  await auditAttachments(req, request.files);
 
   try {
     const result = await runWorkforceAgent({
       user: req.user,
       req,
-      message,
-      history,
-      dashboardContext: safeContext,
+      message: request.message,
+      history: request.history,
+      dashboardContext: request.dashboardContext,
+      attachments: request.files,
     });
-    res.json(result);
+    const saved = await rememberTurn(req, request, result);
+    res.json({ ...result, ...(saved ? { conversationId: saved.conversationId, conversationTitle: saved.title } : {}) });
   } catch (err) {
     console.error("AI Agent error:", err);
     const { status, friendly } = mapAgentError(err);
@@ -93,17 +139,9 @@ export const chat = asyncHandler(async (req, res) => {
 });
 
 export const chatStream = asyncHandler(async (req, res) => {
-  const { message, history, dashboardContext } = req.body || {};
-
-  if (typeof message !== "string" || !message.trim()) {
-    return res.status(400).json({ error: "Please enter a message for the AI agent." });
-  }
-  if (message.trim().length > 4000) {
-    return res.status(400).json({ error: "Message is too long (maximum 4,000 characters)." });
-  }
-
-  const safeContext =
-    typeof dashboardContext === "string" ? dashboardContext.trim().slice(0, 120) : "";
+  const request = readChatRequest(req.body);
+  if (request.error) return res.status(400).json({ error: request.error });
+  await auditAttachments(req, request.files);
 
   res.setHeader("Content-Type", "text/event-stream; charset=utf-8");
   res.setHeader("Cache-Control", "no-cache, no-transform");
@@ -124,20 +162,28 @@ export const chatStream = asyncHandler(async (req, res) => {
     res.write(`event: ${eventType}\ndata: ${JSON.stringify(payload)}\n\n`);
   };
 
+  let finished = null;
   try {
     await runWorkforceAgentStream({
       user: req.user,
       req,
-      message,
-      history,
-      dashboardContext: safeContext,
+      message: request.message,
+      history: request.history,
+      dashboardContext: request.dashboardContext,
+      attachments: request.files,
       signal: abortController.signal,
       onEvent: (event) => {
         if (!event || !event.type) return;
         const { type, ...rest } = event;
+        if (type === "done") finished = rest;
         writeSse(type, rest);
       },
     });
+    // The answer is complete: remember it, then tell the browser which conversation it belongs to.
+    if (finished) {
+      const saved = await rememberTurn(req, request, finished);
+      if (saved) writeSse("saved", { conversationId: saved.conversationId, title: saved.title, created: saved.created });
+    }
   } catch (err) {
     if (err?.name !== "AbortError" && !streamClosed) {
       console.error("AI Agent stream error:", err);
@@ -185,4 +231,41 @@ export const decideApproval = asyncHandler(async (req, res) => {
     mutated: Boolean(outcome.mutated),
     ...(outcome.navTarget ? { navTarget: outcome.navTarget } : {}),
   });
+});
+
+// ---- Chat history (each person sees only their own) ----
+
+const iso = (value) => (value instanceof Date ? value.toISOString() : value ? new Date(value).toISOString() : null);
+
+export const listHistory = asyncHandler(async (req, res) => {
+  const rows = await listConversations(req.user);
+  res.json(rows.map((row) => ({ id: row.id, title: row.title, updatedAt: iso(row.updated_at), messageCount: row.message_count })));
+});
+
+export const openHistory = asyncHandler(async (req, res) => {
+  const conversation = await getConversation(req.user, req.params.id);
+  if (!conversation) return res.status(404).json({ error: "That chat was not found. It may have been deleted." });
+  res.json({
+    id: conversation.id,
+    title: conversation.title,
+    messages: conversation.messages.map((row) => ({
+      id: `h-${row.id}`,
+      role: row.role,
+      text: row.body,
+      actions: row.actions || [],
+      followUps: row.follow_ups || [],
+      attachments: row.attachments || [],
+      createdAt: iso(row.created_at),
+    })),
+  });
+});
+
+export const removeHistory = asyncHandler(async (req, res) => {
+  const removed = await deleteConversation(req.user, req.params.id);
+  if (!removed) return res.status(404).json({ error: "That chat was not found. It may have been deleted." });
+  res.json({ deleted: 1 });
+});
+
+export const removeAllHistory = asyncHandler(async (req, res) => {
+  res.json({ deleted: await deleteAllConversations(req.user) });
 });

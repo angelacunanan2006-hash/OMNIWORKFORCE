@@ -9,4 +9,10 @@ router.post("/chat", requireAuth, aiAgentController.chat);
 router.post("/chat/stream", requireAuth, aiAgentController.chatStream);
 router.post("/approve", requireAuth, aiAgentController.decideApproval);
 
+// Chat history: a person only ever sees, opens or deletes their own conversations.
+router.get("/conversations", requireAuth, aiAgentController.listHistory);
+router.delete("/conversations", requireAuth, aiAgentController.removeAllHistory);
+router.get("/conversations/:id", requireAuth, aiAgentController.openHistory);
+router.delete("/conversations/:id", requireAuth, aiAgentController.removeHistory);
+
 export default router;

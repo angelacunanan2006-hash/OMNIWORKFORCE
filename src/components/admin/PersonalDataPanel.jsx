@@ -10,6 +10,7 @@ const COUNT_LABELS = {
   support_tickets: "support tickets",
   support_messages: "support messages",
   notifications: "notifications",
+  ai_chats: "AI assistant chats",
 };
 
 /**

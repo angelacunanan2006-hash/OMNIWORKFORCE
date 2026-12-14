@@ -18,6 +18,7 @@ export const SCHEMA_STEPS = [
   { version: 8, name: "008_post_attachments" },
   { version: 9, name: "009_ai_approvals" },
   { version: 10, name: "010_schema_migrations" },
+  { version: 11, name: "011_ai_conversations" },
 ];
 
 export const EXPECTED_SCHEMA_VERSION = SCHEMA_STEPS[SCHEMA_STEPS.length - 1].version;

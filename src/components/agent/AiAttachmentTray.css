@@ -1,0 +1,120 @@
+.ai-attach-input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  pointer-events: none;
+}
+.ai-attach-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 10px;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text-muted, #5b6472);
+  font: inherit;
+  font-size: 0.8rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+.ai-attach-btn.is-compact {
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  justify-content: center;
+}
+.ai-attach-btn:hover:not(:disabled) {
+  background: rgba(79, 70, 229, 0.08);
+  color: #3b37c9;
+}
+.ai-attach-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+.ai-attach-tray {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 6px;
+  padding: 0 4px 6px;
+}
+.ai-attach-chips,
+.ai-sent-files {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.ai-attach-chips > li,
+.ai-sent-files > li {
+  min-width: 0;
+  max-width: 100%;
+}
+.ai-attach-chip {
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  padding: 4px 6px 4px 6px;
+  border: 1px solid var(--border, #dfe3ea);
+  border-radius: 10px;
+  background: #fff;
+  font-size: 0.76rem;
+  color: #1f2937;
+}
+.ai-attach-chip.is-sent {
+  background: rgba(255, 255, 255, 0.85);
+}
+.ai-attach-badge {
+  flex: none;
+  padding: 1px 5px;
+  border-radius: 5px;
+  background: #e8ebff;
+  color: #3b37c9;
+  font-size: 0.64rem;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+}
+.ai-attach-name {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 180px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+}
+.ai-attach-size {
+  flex: none;
+  color: #5b6472;
+}
+.ai-attach-remove {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: #5b6472;
+  font-size: 1rem;
+  line-height: 1;
+  cursor: pointer;
+}
+.ai-attach-remove:hover:not(:disabled) {
+  background: #eef0f4;
+  color: #111827;
+}
+.ai-attach-error {
+  margin: 0;
+  font-size: 0.76rem;
+  color: #b42318;
+}
+.ai-sent-files {
+  margin-top: 6px;
+  justify-content: flex-end;
+}

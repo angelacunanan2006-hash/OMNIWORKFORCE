@@ -94,6 +94,8 @@ before(async () => {
   const convo = (await db.query("INSERT INTO conversations (is_group, created_by) VALUES (false, $1) RETURNING id", [person.id])).rows[0].id;
   await db.query("INSERT INTO messages (conversation_id, sender_id, body) VALUES ($1, $2, 'my private message about my health')", [convo, person.id]);
   await db.query("INSERT INTO notifications (user_id, title, description) VALUES ($1, 'Hello', 'a notification')", [person.id]);
+  await db.query("INSERT INTO ai_conversations (id, user_id, title) VALUES ('chat-privacy-1', $1, 'Payslip question')", [person.id]);
+  await db.query("INSERT INTO ai_conversation_messages (conversation_id, role, body) VALUES ('chat-privacy-1', 'user', 'what is my TIN again?')");
   await db.query("INSERT INTO emails (sender_id, recipient, recipient_role, subject, body) VALUES ($1, 'payroll@omniworkforce.ph', 'Payroll Officers', 'Question about my pay', 'Please check my payslip')", [person.id]);
   const ticket = (await db.query(
     "INSERT INTO support_tickets (ticket_code, requester_id, department, subject, ai_context) VALUES ('PRIV-TEST', $1, 'Payroll & Benefits', 'My bank account changed', 'context with personal detail') RETURNING id",
@@ -144,6 +146,8 @@ test("the copy holds the person's data, never their password or authenticator se
   assert.equal(data.messenger_messages[0].body, "my private message about my health");
   assert.equal(data.emails_sent[0].subject, "Question about my pay");
   assert.equal(data.notifications.length, 1);
+  assert.equal(data.ai_chat_history.length, 1);
+  assert.equal(data.ai_chat_history[0].body, "what is my TIN again?");
   assert.equal(data.support_tickets[0].subject, "My bank account changed");
   assert.equal(data.support_messages[0].body, "please update my account number");
   assert.ok(data.activity_log.some((row) => row.action === "auth.login.success"));
@@ -167,7 +171,7 @@ test("the erase preview changes nothing, and a wrong confirmation changes nothin
   const preview = await call("POST", "/api/privacy/erase", { token: adminToken, body: { email: PERSON } });
   assert.equal(preview.status, 200);
   assert.equal(preview.body.status, "preview");
-  assert.deepEqual(preview.body.counts, { accounts: 1, applications: 1, payroll_records: 1, payslips: 1, messenger_messages: 1, support_tickets: 1, support_messages: 1, notifications: 1 });
+  assert.deepEqual(preview.body.counts, { accounts: 1, applications: 1, payroll_records: 1, payslips: 1, messenger_messages: 1, support_tickets: 1, support_messages: 1, notifications: 1, ai_chats: 1 });
   assert.ok(preview.body.kept.some((line) => /Audit log/.test(line)));
   const wrong = await call("POST", "/api/privacy/erase", { token: adminToken, body: { email: PERSON, confirm: true, confirmEmail: "someone.else@omniworkforce.ph" } });
   assert.equal(wrong.status, 400);
@@ -206,6 +210,8 @@ test("erasing blanks who the person is, keeps the money, and ends their sign-in"
   assert.equal(Number(slip.net_pay), 9000);
   assert.equal((await db.query("SELECT body FROM messages WHERE conversation_id = $1", [ids.convo])).rows[0].body, "[removed]");
   assert.equal((await db.query("SELECT count(*)::int AS n FROM notifications WHERE user_id = $1", [ids.person])).rows[0].n, 0);
+  assert.equal((await db.query("SELECT count(*)::int AS n FROM ai_conversations WHERE user_id = $1", [ids.person])).rows[0].n, 0, "AI chat history is deleted");
+  assert.equal((await db.query("SELECT count(*)::int AS n FROM ai_conversation_messages WHERE conversation_id = 'chat-privacy-1'")).rows[0].n, 0);
   const ticket = (await db.query("SELECT subject, ai_context FROM support_tickets WHERE id = $1", [ids.ticket])).rows[0];
   assert.deepEqual(ticket, { subject: "[removed]", ai_context: null });
   assert.equal((await db.query("SELECT body FROM support_ticket_messages WHERE ticket_id = $1", [ids.ticket])).rows[0].body, "[removed]");

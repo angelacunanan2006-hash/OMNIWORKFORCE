@@ -106,7 +106,8 @@ test.describe("signed in", () => {
     await page.locator("select").first().selectOption({ label: "Payroll Officers" });
     await page.getByPlaceholder("Enter message subject").fill(subject);
     await page.getByPlaceholder("Write your department email").fill("The payslip batch is attached for review.");
-    await page.locator("input[type=file]").setInputFiles({
+    // The AI side panel (open on wide screens) has its own hidden file picker, so name the compose window.
+    await page.getByRole("dialog", { name: "New Department Message" }).locator("input[type=file]").setInputFiles({
       name: "payslips.csv",
       mimeType: "text/csv",
       buffer: Buffer.from(fileText),
@@ -206,3 +207,40 @@ for (const [who, screens] of ROLE_SCREENS) {
     expect(problems).toEqual([]);
   });
 }
+
+// The assistant's History panel and file chips must fit even the smallest screens, in the side panel and the full page.
+const LONG_NAME = "a-rather-long-file-name-for-a-small-screen-notes-2026.txt";
+
+async function tryHistoryAndAttach(page, assistant, where) {
+  await expect(assistant.getByRole("button", { name: "Attach files" })).toBeVisible();
+  await expectNoHorizontalOverflow(page, `${where}: start`);
+
+  await assistant.getByRole("button", { name: "History" }).click();
+  const panel = assistant.getByRole("region", { name: "Chat history" });
+  await expect(panel).toBeVisible();
+  await expect(panel.getByText(/never saved/)).toBeVisible();
+  await expectNoHorizontalOverflow(page, `${where}: history panel`);
+  await panel.getByRole("button", { name: "Close chat history" }).click();
+
+  await assistant.getByLabel("Choose files to attach").setInputFiles({ name: LONG_NAME, mimeType: "text/plain", buffer: Buffer.from("hello") });
+  await expect(assistant.getByRole("list", { name: "Files to send with your message" })).toBeVisible();
+  await expectNoHorizontalOverflow(page, `${where}: file chip`);
+  await assistant.getByRole("button", { name: `Remove ${LONG_NAME}` }).click();
+  await expect(assistant.getByRole("list", { name: "Files to send with your message" })).toHaveCount(0);
+}
+
+test("employee: AI assistant History and attach controls work and fit the screen", async ({ page }) => {
+  const problems = watchForPageErrors(page);
+  await signInAndWait(page, "employee");
+  await waitForScreenToSettle(page);
+
+  // The side panel (opens beside the dashboard).
+  const dock = page.locator(".ai-side-dock");
+  if (await dock.count()) await tryHistoryAndAttach(page, dock, "side panel");
+
+  // The full AI Agent page, from the navigation list.
+  await page.getByRole("complementary", { name: "Workspace navigation" }).getByRole("button", { name: "AI Agent" }).click();
+  await waitForScreenToSettle(page);
+  await tryHistoryAndAttach(page, page.locator(".agent-gemini-shell"), "full page");
+  expect(problems).toEqual([]);
+});

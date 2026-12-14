@@ -1,0 +1,134 @@
+.ai-history {
+  display: grid;
+  gap: 8px;
+  align-content: start;
+  padding: 14px;
+  border: 1px solid var(--border, #dfe3ea);
+  border-radius: 14px;
+  background: #fff;
+  box-shadow: 0 10px 30px rgba(15, 23, 42, 0.12);
+  max-height: min(70vh, 560px);
+  overflow: auto;
+  width: min(380px, 100%);
+  box-sizing: border-box;
+}
+.ai-history.is-compact {
+  width: auto;
+  max-height: 60%;
+  margin: 8px 10px;
+  box-shadow: none;
+}
+.ai-history-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.ai-history-head h2 {
+  margin: 0;
+  font-size: 0.95rem;
+}
+.ai-history-close,
+.ai-history-trash {
+  display: inline-grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: #5b6472;
+  cursor: pointer;
+}
+.ai-history-close:hover,
+.ai-history-trash:hover {
+  background: #eef0f4;
+  color: #111827;
+}
+.ai-history-note,
+.ai-history-empty {
+  margin: 0;
+  font-size: 0.78rem;
+  color: #5b6472;
+}
+.ai-history-error {
+  margin: 0;
+  font-size: 0.78rem;
+  color: #b42318;
+}
+.ai-history-list {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.ai-history-item {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  border: 1px solid transparent;
+  border-radius: 10px;
+}
+.ai-history-item.is-current {
+  border-color: #c7cbff;
+  background: #f3f4ff;
+}
+.ai-history-open {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  gap: 2px;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  text-align: left;
+  font: inherit;
+  cursor: pointer;
+}
+.ai-history-open:hover:not(:disabled) {
+  background: #f4f5f8;
+}
+.ai-history-open:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+.ai-history-open strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 0.84rem;
+}
+.ai-history-open span {
+  font-size: 0.72rem;
+  color: #5b6472;
+}
+.ai-history-confirm {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 6px 10px;
+  width: 100%;
+  font-size: 0.8rem;
+}
+.ai-history-danger,
+.ai-history-plain {
+  padding: 5px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--border, #dfe3ea);
+  background: #fff;
+  font: inherit;
+  font-size: 0.78rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+.ai-history-danger {
+  border-color: #f3b3ad;
+  background: #fef3f2;
+  color: #b42318;
+}
+.ai-history-foot {
+  display: flex;
+  justify-content: flex-end;
+}

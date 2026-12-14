@@ -7,8 +7,11 @@ import { EASE_OUT } from "../shared/MotionPrimitives";
 import { useAiAgentSession } from "./AiAgentSessionContext";
 import AgentMessageContent from "./AgentMessageContent";
 import AiApprovalCard from "./AiApprovalCard";
+import AiHistoryPanel from "./AiHistoryPanel";
+import AiAttachmentTray, { AiAttachButton, SentAttachments } from "./AiAttachmentTray";
+import { useAiAttachments } from "./useAiAttachments";
 import SlashCommandMenu from "./SlashCommandMenu";
-import { getQuickActionCategories, getQuickActionsForRole } from "./aiAgentCatalog";
+import { getQuickActionCategories, getQuickActionsForRole, getStarterActionsForRole, getWelcomeTopics } from "./aiAgentCatalog";
 import "./AiAgentWorkspace.css";
 
 export default function AiAgentWorkspace({
@@ -28,8 +31,18 @@ export default function AiAgentWorkspace({
     retryMessage,
     clearSession,
     decideApproval,
+    conversationId,
+    conversations,
+    historyLoading,
+    historyError,
+    loadHistory,
+    openConversation,
+    deleteConversation,
+    deleteAllHistory,
   } = useAiAgentSession();
 
+  const attachments = useAiAttachments();
+  const [historyOpen, setHistoryOpen] = useState(false);
   const [input, setInput] = useState("");
   const [escalating, setEscalating] = useState(false);
   const [actionsMenuOpen, setActionsMenuOpen] = useState(false);
@@ -39,7 +52,7 @@ export default function AiAgentWorkspace({
 
   const roleActions = useMemo(() => getQuickActionsForRole(role), [role]);
   const categories = useMemo(() => getQuickActionCategories(role), [role]);
-  const starterActions = useMemo(() => roleActions.slice(0, 4), [roleActions]);
+  const starterActions = useMemo(() => getStarterActionsForRole(role), [role]);
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: streaming ? "auto" : "smooth", block: "end" });
@@ -53,12 +66,25 @@ export default function AiAgentWorkspace({
     el.style.height = `${Math.min(el.scrollHeight, 160)}px`;
   }, [input]);
 
-  const handleSubmitText = (textToSend) => {
+  const canSend = Boolean(input.trim()) || attachments.items.length > 0;
+
+  const handleSubmitText = async (textToSend) => {
     const clean = (textToSend ?? input).trim();
-    if (!clean || streaming) return;
+    const hasFiles = !textToSend && attachments.items.length > 0;
+    if ((!clean && !hasFiles) || streaming) return;
+    let files = [];
+    if (hasFiles) {
+      try {
+        files = await attachments.take();
+      } catch (err) {
+        attachments.setError(err?.message || "Could not read the file.");
+        return;
+      }
+    }
     if (!textToSend) setInput("");
     setActionsMenuOpen(false);
-    sendMessage(clean, { dashboardContext: "AI Agent Workspace" });
+    setHistoryOpen(false);
+    sendMessage(clean, { dashboardContext: "AI Agent Workspace", attachments: files });
   };
 
   const handleSelectAction = (action) => {
@@ -101,7 +127,7 @@ export default function AiAgentWorkspace({
     setEscalating(true);
     setError("");
     try {
-      const lastUser = [...messages].reverse().find((m) => m.role === "user");
+      const lastUser = [...messages].reverse().find((m) => m.role === "user" && m.text);
       const subject = lastUser
         ? `AI Handoff: ${lastUser.text.slice(0, 95)}`
         : `Live Human Specialist Request (${role})`;
@@ -172,13 +198,23 @@ export default function AiAgentWorkspace({
           >
             {escalating ? "Connecting…" : "Human Support"}
           </button>
+          <button
+            type="button"
+            className={`agent-top-btn ${historyOpen ? "active" : ""}`}
+            aria-expanded={historyOpen}
+            onClick={() => setHistoryOpen((prev) => !prev)}
+          >
+            History
+          </button>
           {messages.length > 0 && (
             <button
               type="button"
               className="agent-top-btn"
               onClick={() => {
                 clearSession();
+                attachments.clear();
                 setInput("");
+                setHistoryOpen(false);
               }}
             >
               New chat
@@ -186,6 +222,26 @@ export default function AiAgentWorkspace({
           )}
         </div>
       </header>
+
+      {historyOpen && (
+        <div className="agent-history-pop">
+          <AiHistoryPanel
+            open
+            onClose={() => setHistoryOpen(false)}
+            conversations={conversations}
+            currentId={conversationId}
+            loading={historyLoading}
+            error={historyError}
+            busy={streaming}
+            onLoad={loadHistory}
+            onOpen={async (id) => {
+              if (await openConversation(id)) setHistoryOpen(false);
+            }}
+            onDelete={deleteConversation}
+            onDeleteAll={deleteAllHistory}
+          />
+        </div>
+      )}
 
       <div className="agent-gemini-scroll" role="log" aria-live="polite">
         <div className="agent-gemini-column">
@@ -196,8 +252,10 @@ export default function AiAgentWorkspace({
               </div>
               <h2>How can I help with OmniWorkforce today?</h2>
               <p>
-                Ask anything or run live actions across your authorized <strong>{role}</strong>{" "}
-                workspace—payroll, hiring pipeline, Main Board, emails, and support.
+                Ask anything or run live actions in your <strong>{role}</strong> workspace: {getWelcomeTopics(role)}.
+              </p>
+              <p className="agent-welcome-hint">
+                Attach a picture, PDF or text file with the paperclip to ask about it. Your chats are saved under History.
               </p>
 
               <div className="agent-starter-grid">
@@ -234,7 +292,8 @@ export default function AiAgentWorkspace({
                       {isUser ? (
                         <div className="agent-user-row">
                           <div className="agent-user-pill">
-                            <p className="agent-user-text">{msg.text}</p>
+                            {msg.text ? <p className="agent-user-text">{msg.text}</p> : null}
+                            <SentAttachments attachments={msg.attachments} />
                           </div>
                           <div className="agent-user-avatar" aria-hidden="true">
                             <HumanAvatar name={email || role} />
@@ -310,7 +369,7 @@ export default function AiAgentWorkspace({
                                       {copiedId === msg.id ? "Copied" : "Copy"}
                                     </button>
                                   )}
-                                  {(msg.isError || isStoppedMsg) && msg.sourcePrompt && (
+                                  {(msg.isError || isStoppedMsg) && msg.sourcePrompt !== undefined && (
                                     <button
                                       type="button"
                                       className="ai-msg-util-btn is-retry"
@@ -378,6 +437,14 @@ export default function AiAgentWorkspace({
 
             <form
               className="agent-gemini-form"
+              onDragOver={(event) => {
+                if (event.dataTransfer?.types?.includes("Files")) event.preventDefault();
+              }}
+              onDrop={(event) => {
+                if (!event.dataTransfer?.files?.length) return;
+                event.preventDefault();
+                if (!streaming) attachments.add(event.dataTransfer.files);
+              }}
               onSubmit={(event) => {
                 event.preventDefault();
                 if (streaming) {
@@ -387,31 +454,42 @@ export default function AiAgentWorkspace({
                 }
               }}
             >
+              <AiAttachmentTray items={attachments.items} error={attachments.error} onRemove={attachments.remove} disabled={streaming} />
               <textarea
                 ref={textareaRef}
                 className="agent-gemini-textarea"
                 rows={1}
-                placeholder="Ask OmniWorkforce AI anything…"
+                placeholder={attachments.items.length ? "Add a question about the files (optional)…" : "Ask OmniWorkforce AI anything…"}
                 value={input}
                 onChange={(event) => setInput(event.target.value)}
                 onKeyDown={handleKeyDown}
+                onPaste={(event) => {
+                  if (event.clipboardData?.files?.length && !streaming) {
+                    event.preventDefault();
+                    attachments.add(event.clipboardData.files);
+                  }
+                }}
                 disabled={streaming}
                 aria-label="Ask OmniWorkforce AI"
               />
 
               <div className="agent-gemini-form-bar">
-                <button
-                  type="button"
-                  className={`agent-quick-trigger ${actionsMenuOpen ? "active" : ""}`}
-                  disabled={streaming}
-                  onClick={() => setActionsMenuOpen((prev) => !prev)}
-                >
-                  <Icon style={{ width: 14, height: 14 }}>
-                    <line x1="12" y1="5" x2="12" y2="19" />
-                    <line x1="5" y1="12" x2="19" y2="12" />
-                  </Icon>
-                  <span>Quick actions</span>
-                </button>
+                <div className="agent-gemini-tools">
+                  <button
+                    type="button"
+                    className={`agent-quick-trigger ${actionsMenuOpen ? "active" : ""}`}
+                    disabled={streaming}
+                    aria-label="Quick actions"
+                    onClick={() => setActionsMenuOpen((prev) => !prev)}
+                  >
+                    <Icon style={{ width: 14, height: 14 }}>
+                      <line x1="12" y1="5" x2="12" y2="19" />
+                      <line x1="5" y1="12" x2="19" y2="12" />
+                    </Icon>
+                    <span className="agent-tool-label">Quick actions</span>
+                  </button>
+                  <AiAttachButton onPick={attachments.add} disabled={streaming || attachments.items.length >= 3} />
+                </div>
 
                 <div className="agent-gemini-submit-wrap">
                   {streaming ? (
@@ -429,8 +507,8 @@ export default function AiAgentWorkspace({
                     <motion.button
                       type="submit"
                       className="agent-gemini-send-btn"
-                      disabled={!input.trim()}
-                      whileTap={input.trim() ? { scale: 0.95 } : undefined}
+                      disabled={!canSend}
+                      whileTap={canSend ? { scale: 0.95 } : undefined}
                       aria-label="Send message"
                     >
                       <Icon style={{ width: 16, height: 16 }}>

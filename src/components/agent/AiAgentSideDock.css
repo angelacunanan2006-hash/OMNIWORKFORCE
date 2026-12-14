@@ -1179,3 +1179,15 @@
     display: none;
   }
 }
+
+/* Quick actions on the left, paperclip beside it (chat history + file attachments) */
+.ai-dock-composer-toolbar {
+  justify-content: flex-start;
+}
+.ai-dock-composer-wrap .ai-attach-tray {
+  padding: 4px 12px 0;
+}
+.ai-dock-user-text + .ai-sent-files,
+.ai-dock-bubble .ai-sent-files {
+  justify-content: flex-start;
+}

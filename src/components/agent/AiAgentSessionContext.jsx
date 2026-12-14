@@ -53,6 +53,47 @@ function formatNow() {
   return new Date().toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
 }
 
+function formatWhen(iso) {
+  const date = iso ? new Date(iso) : null;
+  if (!date || Number.isNaN(date.getTime())) return "";
+  return date.toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+}
+
+// A message saved on the server, in the shape the screens already draw.
+function fromHistory(row) {
+  const isUser = row.role === "user";
+  return {
+    id: String(row.id),
+    role: isUser ? "user" : "agent",
+    text: row.text || "",
+    status: "complete",
+    time: formatWhen(row.createdAt),
+    ...(isUser
+      ? { attachments: Array.isArray(row.attachments) ? row.attachments : [] }
+      : {
+          actions: (Array.isArray(row.actions) ? row.actions : []).map((action, index) => ({
+            id: `${row.id}-${index}`,
+            label: action.label,
+            summary: action.summary || "",
+            mutated: Boolean(action.mutated),
+            state: "done",
+            // The card still needs a live approval on the server; the card itself shows when it has expired or was used.
+            approval: action.approval ? { ...action.approval, lines: action.approval.lines || [], state: "pending" } : undefined,
+          })),
+          followUps: Array.isArray(row.followUps) ? row.followUps : [],
+        }),
+  };
+}
+
+function loadSavedConversationId(storageKey) {
+  if (!storageKey || typeof window === "undefined") return "";
+  try {
+    return window.sessionStorage.getItem(`${storageKey}::chat`) || "";
+  } catch {
+    return "";
+  }
+}
+
 export function AiAgentSessionProvider({
   email,
   role,
@@ -64,15 +105,26 @@ export function AiAgentSessionProvider({
 }) {
   const storageKey = useMemo(() => buildStorageKey(email, role), [email, role]);
   const [messages, setMessages] = useState(() => loadSavedMessages(storageKey));
+  const [conversationId, setConversationId] = useState(() => loadSavedConversationId(storageKey));
+  const [conversations, setConversations] = useState([]);
+  const [historyLoading, setHistoryLoading] = useState(false);
+  const [historyError, setHistoryError] = useState("");
   const [streaming, setStreaming] = useState(false);
   const [error, setError] = useState("");
+  const historyShownRef = useRef(false);
+  const retryFilesRef = useRef(new Map());
   const abortRef = useRef(null);
   const activeAgentIdRef = useRef(null);
   const messagesRef = useRef(messages);
+  const conversationIdRef = useRef(conversationId);
 
   useEffect(() => {
     messagesRef.current = messages;
   }, [messages]);
+
+  useEffect(() => {
+    conversationIdRef.current = conversationId;
+  }, [conversationId]);
 
   // Reset or load session whenever signed-in account changes
   useEffect(() => {
@@ -82,7 +134,23 @@ export function AiAgentSessionProvider({
     setStreaming(false);
     setError("");
     setMessages(loadSavedMessages(storageKey));
+    setConversationId(loadSavedConversationId(storageKey));
+    setConversations([]);
+    setHistoryError("");
+    historyShownRef.current = false;
+    retryFilesRef.current = new Map();
   }, [storageKey]);
+
+  // Remember which saved chat this tab is continuing.
+  useEffect(() => {
+    if (!storageKey || typeof window === "undefined") return;
+    try {
+      if (conversationId) window.sessionStorage.setItem(`${storageKey}::chat`, conversationId);
+      else window.sessionStorage.removeItem(`${storageKey}::chat`);
+    } catch {
+      // Ignore storage quota issues
+    }
+  }, [conversationId, storageKey]);
 
   // Persist settled messages in sessionStorage for seamless tab continuity
   useEffect(() => {
@@ -139,6 +207,8 @@ export function AiAgentSessionProvider({
     setStreaming(false);
     setError("");
     setMessages([]);
+    setConversationId("");
+    retryFilesRef.current = new Map();
     if (storageKey && typeof window !== "undefined") {
       try {
         window.sessionStorage.removeItem(storageKey);
@@ -148,17 +218,101 @@ export function AiAgentSessionProvider({
     }
   }, [storageKey]);
 
+  // ---- Saved chats (kept on the server, only for this account) ----
+
+  const loadHistory = useCallback(async () => {
+    historyShownRef.current = true;
+    setHistoryLoading(true);
+    try {
+      const response = await fetch("/api/ai-agent/conversations", { headers: { ...(authHeader || {}) } });
+      const data = await response.json().catch(() => []);
+      if (!response.ok) throw new Error(data?.error || "Could not load your chat history.");
+      setConversations(Array.isArray(data) ? data : []);
+      setHistoryError("");
+    } catch (err) {
+      setHistoryError(err?.message || "Could not load your chat history.");
+    } finally {
+      setHistoryLoading(false);
+    }
+  }, [authHeader]);
+
+  const openConversation = useCallback(
+    async (id) => {
+      if (abortRef.current || !id) return false;
+      setHistoryError("");
+      try {
+        const response = await fetch(`/api/ai-agent/conversations/${encodeURIComponent(id)}`, { headers: { ...(authHeader || {}) } });
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(data?.error || "Could not open that chat.");
+        setMessages(Array.isArray(data.messages) ? data.messages.map(fromHistory) : []);
+        setConversationId(data.id || id);
+        setError("");
+        retryFilesRef.current = new Map();
+        return true;
+      } catch (err) {
+        setHistoryError(err?.message || "Could not open that chat.");
+        return false;
+      }
+    },
+    [authHeader]
+  );
+
+  const deleteConversation = useCallback(
+    async (id) => {
+      if (!id) return false;
+      setHistoryError("");
+      try {
+        const response = await fetch(`/api/ai-agent/conversations/${encodeURIComponent(id)}`, { method: "DELETE", headers: { ...(authHeader || {}) } });
+        if (!response.ok && response.status !== 404) {
+          const data = await response.json().catch(() => ({}));
+          throw new Error(data?.error || "Could not delete that chat.");
+        }
+        setConversations((prev) => prev.filter((item) => item.id !== id));
+        if (conversationIdRef.current === id) {
+          abortRef.current?.abort();
+          setMessages([]);
+          setConversationId("");
+        }
+        return true;
+      } catch (err) {
+        setHistoryError(err?.message || "Could not delete that chat.");
+        return false;
+      }
+    },
+    [authHeader]
+  );
+
+  const deleteAllHistory = useCallback(async () => {
+    setHistoryError("");
+    try {
+      const response = await fetch("/api/ai-agent/conversations", { method: "DELETE", headers: { ...(authHeader || {}) } });
+      if (!response.ok) {
+        const data = await response.json().catch(() => ({}));
+        throw new Error(data?.error || "Could not delete your chat history.");
+      }
+      setConversations([]);
+      abortRef.current?.abort();
+      setMessages([]);
+      setConversationId("");
+      return true;
+    } catch (err) {
+      setHistoryError(err?.message || "Could not delete your chat history.");
+      return false;
+    }
+  }, [authHeader]);
+
   const sendMessage = useCallback(
-    async (rawText, { dashboardContext = "" } = {}) => {
+    async (rawText, { dashboardContext = "", attachments = [] } = {}) => {
       const text = String(rawText || "").trim();
-      if (!text || abortRef.current) return false;
+      if ((!text && attachments.length === 0) || abortRef.current) return false;
 
       const historySnapshot = messagesRef.current
-        .filter((msg) => !msg.isError && msg.status !== "streaming" && msg.text)
+        .filter((msg) => !msg.isError && msg.status !== "streaming" && (msg.text || msg.attachments?.length))
         .slice(-10)
         .map((msg) => ({
           role: msg.role === "user" ? "user" : "model",
-          text: msg.text,
+          // A message that was only a file has no words; the model still needs to see that a turn happened.
+          text: msg.text || `(attached: ${msg.attachments.map((file) => file.name).join(", ")})`,
         }));
 
       const now = Date.now();
@@ -166,6 +320,7 @@ export function AiAgentSessionProvider({
       const userId = `u-${now}`;
       const agentId = `a-${now + 1}`;
       activeAgentIdRef.current = agentId;
+      if (attachments.length) retryFilesRef.current.set(agentId, attachments);
 
       setMessages((prev) => [
         ...prev,
@@ -175,6 +330,7 @@ export function AiAgentSessionProvider({
           text,
           status: "complete",
           time: timeLabel,
+          ...(attachments.length ? { attachments: attachments.map(({ name, size }) => ({ name, size })) } : {}),
         },
         {
           id: agentId,
@@ -271,6 +427,7 @@ export function AiAgentSessionProvider({
         }
 
         if (eventType === "done") {
+          if (payload.conversationId) setConversationId(payload.conversationId);
           const finalActions = Array.isArray(payload.actions)
             ? payload.actions.map((a, i) => ({
                 id: a.id || `done-${i}`,
@@ -306,6 +463,12 @@ export function AiAgentSessionProvider({
           return;
         }
 
+        if (eventType === "saved") {
+          if (payload.conversationId) setConversationId(payload.conversationId);
+          if (historyShownRef.current) loadHistory();
+          return;
+        }
+
         if (eventType === "error") {
           const errMsg = payload.error || "The AI Agent could not complete your request.";
           setError(errMsg);
@@ -332,6 +495,8 @@ export function AiAgentSessionProvider({
             message: text,
             history: historySnapshot,
             dashboardContext,
+            conversationId: conversationIdRef.current || undefined,
+            ...(attachments.length ? { attachments: attachments.map(({ name, data }) => ({ name, data })) } : {}),
           }),
           signal: controller.signal,
         });
@@ -431,13 +596,20 @@ export function AiAgentSessionProvider({
         }
       }
     },
-    [authHeader, onNavigate, onAgentMutated, showToast]
+    [authHeader, onNavigate, onAgentMutated, showToast, loadHistory]
   );
 
   const retryMessage = useCallback(
     async (messageId, options = {}) => {
       const target = messagesRef.current.find((m) => m.id === messageId);
-      if (!target?.sourcePrompt || abortRef.current) return;
+      if (!target || target.sourcePrompt === undefined || abortRef.current) return;
+      // Files are not kept after a reload, so a retry that needs them asks the person to attach them again.
+      const priorUser = messagesRef.current[messagesRef.current.findIndex((m) => m.id === messageId) - 1];
+      const files = retryFilesRef.current.get(messageId) || [];
+      if (priorUser?.role === "user" && priorUser.attachments?.length && files.length === 0) {
+        setError("Please attach the file again. Files are not kept after the page is reloaded.");
+        return;
+      }
       // Remove the failed/stopped agent bubble and its immediate preceding user prompt to avoid duplicates
       setMessages((prev) => {
         const idx = prev.findIndex((m) => m.id === messageId);
@@ -445,7 +617,8 @@ export function AiAgentSessionProvider({
         const removeFrom = idx > 0 && prev[idx - 1].role === "user" ? idx - 1 : idx;
         return [...prev.slice(0, removeFrom), ...prev.slice(idx + 1)];
       });
-      await sendMessage(target.sourcePrompt, options);
+      retryFilesRef.current.delete(messageId);
+      await sendMessage(target.sourcePrompt, { ...options, attachments: files });
     },
     [sendMessage]
   );
@@ -514,8 +687,33 @@ export function AiAgentSessionProvider({
       retryMessage,
       clearSession,
       decideApproval,
+      conversationId,
+      conversations,
+      historyLoading,
+      historyError,
+      loadHistory,
+      openConversation,
+      deleteConversation,
+      deleteAllHistory,
     }),
-    [messages, streaming, error, sendMessage, stopStreaming, retryMessage, clearSession, decideApproval]
+    [
+      messages,
+      streaming,
+      error,
+      sendMessage,
+      stopStreaming,
+      retryMessage,
+      clearSession,
+      decideApproval,
+      conversationId,
+      conversations,
+      historyLoading,
+      historyError,
+      loadHistory,
+      openConversation,
+      deleteConversation,
+      deleteAllHistory,
+    ]
   );
 
   return (
