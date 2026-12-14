@@ -122,12 +122,18 @@ Details, owner checklist and an honest list of limits: [`docs/security.md`](docs
   emails, messages) is marked as data, not instructions.
 - **AI chat history and file attachments.** Each person's chats with the assistant are saved on the
   server for that account only (`/api/ai-agent/conversations`; nobody else can list, open or delete
-  them), and can be reopened or deleted from the **History** button. A person can attach up to 3
+  them), and can be reopened or deleted from the **History** button. On the full AI Agent page the
+  chats sit in a list on the left (New chat, Recents, and a three-dots menu on each chat), opened and
+  closed with the three-lines button; on a narrow screen the list slides over the conversation. A person can attach up to 3
   files (pictures, PDF, or TXT/CSV/MD/JSON/LOG, 3 MB in total) to a question. The assistant reads
   them for that message only: the file contents are **never stored**, only the name and size are kept
   in the history, and text found inside a file is treated as data, not as instructions. The file is
   sent to Google's Gemini service to be read. Chats older than 6 months are removed by the retention
   script, and the Admin personal-data export and erase cover them.
+- **Menu button and account box.** The three-lines button in the top bar folds the left menu to icons
+  on a computer and opens it as a drawer on a phone. The bottom of the menu shows the workspace
+  (a plain label, not a role switcher), the signed-in email and a log-out icon, for every role. The
+  sign-in page has a drawn skyline picture instead of a photo (nothing to download or license).
 - Long lists are capped per request (for example 1,000 applicants) and the screen says when more exist.
 - Personal data: the Admin Office can download or erase one person's data (Users screen, *Personal
   data requests*), and `npm run db:retention` cleans up old data. See [`docs/privacy.md`](docs/privacy.md).
@@ -155,7 +161,7 @@ docs/privacy.md     What personal data is held, retention, export and erase, bre
 
 ## Tests
 
-`npm test` runs two sets, 379 tests in all:
+`npm test` runs two sets, 388 tests in all:
 
 - **Server tests** (Node's test runner, 281 tests): unit tests plus end-to-end tests of the real Express
   app over HTTP (sign-in, two-step login, lockout, session ending, audit trail, rate limits, every
@@ -166,11 +172,12 @@ docs/privacy.md     What personal data is held, retention, export and erase, bre
   retention, request logging). One test checks that
   **every API route** rejects a request with no sign-in, and another checks the role table above
   against the real server for every role.
-- **Screen tests** (Vitest + Testing Library, 98 tests): the menu for each role, Main Board posting and
+- **Screen tests** (Vitest + Testing Library, 107 tests): the menu for each role, Main Board posting and
   file rules, My Tasks and Team Tasks (for every role), Department Email (compose, attachments,
   reading, starring), and the sign-in screen (human check, two-step code, recovery code, first-run
   password, and that demo accounts never appear in a production build), the AI approval card, the AI
-  History panel and file attachments, the role-specific welcome cards, the
+  History panel and file attachments, the chat list on the full AI page, the three-lines menu button
+  and the account box, the role-specific welcome cards, the
   password-recovery screen, the "more rows exist" note and the personal-data panel. They render the real screens
   and click through them the way a person would.
 
@@ -180,7 +187,7 @@ Two more checks run in GitHub Actions on every push (see `.github/workflows/ci.y
   server (set `TEST_DATABASE_URL` to an empty database; it expects a fresh one each time). A second step
   runs the real backup and restore commands and compares every table of the copy with the original.
 - **Real browsers.** `npm run test:e2e` builds the site and drives it with Playwright in Chrome,
-  Firefox and Safari's engine (WebKit), on a desktop and on phone-sized screens (15 tests in each of
+  Firefox and Safari's engine (WebKit), on a desktop and on phone-sized screens (16 tests in each of
   6 combinations): sign in as every role, work the task lists, review and approve a payroll run, open the main screens, email a file to
   another department and download it, and check that nothing sticks out past the edge of a phone.
   Locally run `npx playwright install` once first. The browser tests replace only the "I am human"

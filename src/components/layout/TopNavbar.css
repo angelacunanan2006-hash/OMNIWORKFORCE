@@ -22,6 +22,39 @@
   flex-shrink: 0;
 }
 
+.menu-toggle-btn {
+  width: 38px;
+  height: 38px;
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: #475569;
+  cursor: pointer;
+}
+
+.menu-toggle-btn .icon {
+  width: 22px;
+  height: 22px;
+  stroke: currentColor;
+  fill: none;
+  stroke-width: 2;
+  stroke-linecap: round;
+}
+
+.menu-toggle-btn:hover {
+  background: #f1f5f9;
+  color: var(--text-main);
+}
+
+.menu-toggle-btn:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+
 .brand-home-btn {
   display: inline-flex;
   align-items: center;
@@ -235,9 +268,13 @@
     display: none;
   }
 
+  /* The menu has a log-out icon at the bottom of both its forms, so the top bar gives the room to the ☰ button. */
   .logout-btn {
-    padding: 0 10px;
-    font-size: 0.76rem;
+    display: none;
+  }
+
+  .brand-cluster {
+    gap: 6px;
   }
 }
 

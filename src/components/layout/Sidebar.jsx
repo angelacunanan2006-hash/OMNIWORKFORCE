@@ -3,14 +3,29 @@ import Icon from "../shared/Icon";
 import { SPRING_SNAPPY } from "../shared/MotionPrimitives";
 import { ROLES } from "../../constants/roles";
 
-export default function Sidebar({ role, activeNav, switchNavTab, compact = false }) {
+export default function Sidebar({
+	role,
+	activeNav,
+	switchNavTab,
+	compact = false,
+	email = "",
+	onLogout,
+	expanded = true,
+	isPhone = false,
+	onCloseDrawer,
+}) {
+	const asRail = !expanded;
+	const asDrawer = expanded && isPhone;
 	const item = (id, label, icon) => {
 		const isActive = activeNav === id;
 		return (
 			<motion.button
 				type="button"
 				className={`nav-item ${isActive ? "active" : ""}`}
-				onClick={() => switchNavTab(id)}
+				onClick={() => {
+					switchNavTab(id);
+					onCloseDrawer?.();
+				}}
 				whileTap={{ scale: 0.985 }}
 				transition={{ duration: 0.12 }}
 				title={label}
@@ -49,7 +64,13 @@ export default function Sidebar({ role, activeNav, switchNavTab, compact = false
 	const analyticsIcon = <><line x1="18" y1="20" x2="18" y2="10" /><line x1="12" y1="20" x2="12" y2="4" /><line x1="6" y1="20" x2="6" y2="14" /></>;
 
 	return (
-		<aside className={`sidebar ${compact ? "compact" : ""}`} aria-label="Workspace navigation">
+		<div className="sidebar-slot">
+			{asDrawer && <div className="sidebar-backdrop" onClick={onCloseDrawer} aria-hidden="true" />}
+			<aside
+				id="owf-sidebar"
+				className={`sidebar ${compact ? "compact" : ""} ${asRail ? "is-rail" : ""} ${asDrawer ? "is-drawer" : ""}`}
+				aria-label="Workspace navigation"
+			>
 			{role === ROLES.ADMIN ? (
 				<>
 					{section("Operations")}
@@ -96,6 +117,34 @@ export default function Sidebar({ role, activeNav, switchNavTab, compact = false
 					{item("human-agent", "Human Agent", humanAgentIcon)}
 				</>
 			)}
-		</aside>
+				{(email || onLogout) && (
+					<div className="sidebar-account">
+						{role && (
+							<div className="sidebar-workspace">
+								<span className="sidebar-workspace-label">Workspace</span>
+								<span className="sidebar-workspace-value">{role}</span>
+							</div>
+						)}
+						<div className="sidebar-user">
+							<span className="sidebar-avatar" aria-hidden="true">
+								{(email || role || "?").trim().charAt(0).toUpperCase()}
+							</span>
+							<span className="sidebar-user-email" title={email}>
+								{email}
+							</span>
+							{onLogout && (
+								<button type="button" className="sidebar-logout" onClick={onLogout} title="Log out" aria-label="Log out of this account">
+									<Icon>
+										<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
+										<polyline points="16 17 21 12 16 7" />
+										<line x1="21" y1="12" x2="9" y2="12" />
+									</Icon>
+								</button>
+							)}
+						</div>
+					</div>
+				)}
+			</aside>
+		</div>
 	);
 }

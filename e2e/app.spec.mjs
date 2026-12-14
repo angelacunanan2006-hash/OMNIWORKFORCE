@@ -58,10 +58,28 @@ test.describe("signed in", () => {
       await expect(page.locator(".task-category", { hasText: category }).first()).toBeVisible();
       await expect(page.getByText("Assign a task")).toHaveCount(0); // only HR and Admin hand out work
 
-      const todo = page.locator(".task-card", { has: page.getByRole("button", { name: "Start", exact: true }) }).first();
+      // The demo account only has a handful of tasks, and every browser project uses the same account. So the
+      // test walks one task all the way (Start, Mark done, Reopen) and leaves it as it found it; the next
+      // project then still finds work to start.
+      const startable = page.locator(".task-card", { has: page.getByRole("button", { name: "Start", exact: true }) });
+      if ((await startable.count()) === 0) {
+        // An earlier, failed run left every task started or done: put one back to "To Do" first.
+        const leftover = page.locator(".task-card", { has: page.getByRole("button", { name: /^(Mark done|Reopen)$/ }) }).first();
+        const leftoverTitle = await leftover.locator("h3").innerText();
+        const card = () => page.locator(".task-card", { hasText: leftoverTitle });
+        if (await card().getByRole("button", { name: "Mark done" }).count()) await card().getByRole("button", { name: "Mark done" }).click();
+        await card().getByRole("button", { name: "Reopen" }).click();
+        await expect(card().getByRole("button", { name: "Start", exact: true })).toBeVisible();
+      }
+      const todo = startable.first();
       const title = await todo.locator("h3").innerText();
+      const card = page.locator(".task-card", { hasText: title });
       await todo.getByRole("button", { name: "Start", exact: true }).click();
-      await expect(page.locator(".task-card", { hasText: title }).getByRole("button", { name: "Mark done" })).toBeVisible();
+      await expect(card.getByRole("button", { name: "Mark done" })).toBeVisible();
+      await card.getByRole("button", { name: "Mark done" }).click();
+      await expect(card.getByRole("button", { name: "Reopen" })).toBeVisible();
+      await card.getByRole("button", { name: "Reopen" }).click();
+      await expect(card.getByRole("button", { name: "Start", exact: true })).toBeVisible();
       await waitForScreenToSettle(page);
       await expectNoHorizontalOverflow(page, `${who} / My Tasks`);
       expect(problems).toEqual([]);
@@ -215,12 +233,29 @@ async function tryHistoryAndAttach(page, assistant, where) {
   await expect(assistant.getByRole("button", { name: "Attach files" })).toBeVisible();
   await expectNoHorizontalOverflow(page, `${where}: start`);
 
-  await assistant.getByRole("button", { name: "History" }).click();
+  const toggle = assistant.getByRole("button", { name: "History" });
   const panel = assistant.getByRole("region", { name: "Chat history" });
-  await expect(panel).toBeVisible();
-  await expect(panel.getByText(/never saved/)).toBeVisible();
-  await expectNoHorizontalOverflow(page, `${where}: history panel`);
-  await panel.getByRole("button", { name: "Close chat history" }).click();
+  if (where === "full page") {
+    // On the full page the list of chats sits on the left from the start on a wide screen, and slides over the
+    // conversation on a narrower one. The three-lines button shows and hides it.
+    if ((await toggle.getAttribute("aria-expanded")) !== "true") await toggle.click();
+    await expect(panel).toBeVisible();
+    await expect(panel.getByRole("button", { name: "New chat" })).toBeVisible();
+    await expect(panel.getByText("Recents")).toBeVisible();
+    await expect(panel.getByText(/never saved/)).toBeVisible();
+    await expectNoHorizontalOverflow(page, `${where}: chat list`);
+    // Where the list slides over the three-lines button, it has its own close button.
+    const slideClose = panel.getByRole("button", { name: "Close chat history" });
+    if (await slideClose.isVisible()) await slideClose.click();
+    else await toggle.click();
+    await expect(panel).toHaveCount(0);
+  } else {
+    await toggle.click();
+    await expect(panel).toBeVisible();
+    await expect(panel.getByText(/never saved/)).toBeVisible();
+    await expectNoHorizontalOverflow(page, `${where}: history panel`);
+    await panel.getByRole("button", { name: "Close chat history" }).click();
+  }
 
   await assistant.getByLabel("Choose files to attach").setInputFiles({ name: LONG_NAME, mimeType: "text/plain", buffer: Buffer.from("hello") });
   await expect(assistant.getByRole("list", { name: "Files to send with your message" })).toBeVisible();
@@ -242,5 +277,47 @@ test("employee: AI assistant History and attach controls work and fit the screen
   await page.getByRole("complementary", { name: "Workspace navigation" }).getByRole("button", { name: "AI Agent" }).click();
   await waitForScreenToSettle(page);
   await tryHistoryAndAttach(page, page.locator(".agent-gemini-shell"), "full page");
+  expect(problems).toEqual([]);
+});
+
+test("the three-lines menu button folds the menu on a computer and opens it as a drawer on a phone", async ({ page }) => {
+  const problems = watchForPageErrors(page);
+  await signInAndWait(page, "admin");
+  await waitForScreenToSettle(page);
+  const menu = page.getByRole("complementary", { name: "Workspace navigation" });
+  const button = page.locator(".menu-toggle-btn");
+  const phone = (page.viewportSize()?.width ?? 1280) <= 740;
+
+  // Every role sees who is signed in at the bottom of the menu, and can log out from there.
+  await expect(button).toBeVisible();
+  if (phone) {
+    // folded: only icons; open: names, the workspace and the email
+    await expect(button).toHaveAttribute("aria-expanded", "false");
+    await button.click();
+    await expect(button).toHaveAttribute("aria-expanded", "true");
+    await expect(menu.getByText("admin@omniworkforce.ph")).toBeVisible();
+    await expect(menu.getByText("Workspace", { exact: true })).toBeVisible();
+    await expectNoHorizontalOverflow(page, "phone menu drawer");
+    await menu.getByRole("button", { name: "Main Board Feed" }).click();
+    await expect(button).toHaveAttribute("aria-expanded", "false"); // picking a screen closes the drawer
+    await expect(menu.getByRole("button", { name: "Main Board Feed" })).toHaveAttribute("aria-current", "page");
+    await button.click();
+    await page.keyboard.press("Escape");
+    await expect(button).toHaveAttribute("aria-expanded", "false");
+  } else {
+    await expect(button).toHaveAttribute("aria-expanded", "true");
+    await expect(menu.getByText("admin@omniworkforce.ph")).toBeVisible();
+    await button.click();
+    await expect(button).toHaveAttribute("aria-expanded", "false");
+    await expect(menu.getByText("admin@omniworkforce.ph")).toBeHidden(); // folded to icons
+    await expect(menu.getByRole("button", { name: "Main Board Feed" })).toBeVisible(); // still reachable
+    await button.click();
+    await expect(menu.getByText("admin@omniworkforce.ph")).toBeVisible();
+  }
+  await expectNoHorizontalOverflow(page, "menu button");
+
+  // The log-out icon is there folded and open, on every screen size.
+  await menu.getByRole("button", { name: "Log out of this account" }).click();
+  await expect(page.locator("#emailInput")).toBeVisible();
   expect(problems).toEqual([]);
 });

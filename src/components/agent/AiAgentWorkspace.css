@@ -1,7 +1,7 @@
 /* Full-canvas Gemini-style AI Agent Workspace (enterprise blue theme) */
 .agent-gemini-shell {
   display: flex;
-  flex-direction: column;
+  flex-direction: row;
   height: calc(100vh - 122px);
   min-height: 540px;
   max-width: 1120px;
@@ -685,5 +685,61 @@
     flex: 1 1 auto;
     padding: 5px 8px;
     font-size: 0.74rem;
+  }
+}
+
+/* The conversation fills what the list of saved chats leaves over. */
+.agent-gemini-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.agent-chats-panel {
+  width: 272px;
+  flex-shrink: 0;
+  overflow-y: auto;
+  background: #f8fafc;
+  border-right: 1px solid var(--border);
+}
+.agent-menu-btn {
+  width: 36px;
+  height: 36px;
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: #475569;
+  cursor: pointer;
+}
+.agent-menu-btn .icon {
+  stroke: currentColor;
+  fill: none;
+  stroke-width: 2;
+  stroke-linecap: round;
+}
+.agent-menu-btn:hover,
+.agent-menu-btn.active {
+  background: #eef2f7;
+  color: var(--text-main);
+}
+.agent-menu-btn:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+/* Narrower than 1100 px (same number as LIST_STAYS_OPEN_FROM): the list slides over the conversation. */
+@media (max-width: 1099px) {
+  .agent-chats-panel {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: 0;
+    z-index: 25;
+    width: min(300px, 88%);
+    box-shadow: 0 14px 34px rgba(15, 23, 42, 0.25);
   }
 }

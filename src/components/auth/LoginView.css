@@ -629,7 +629,29 @@
   position: relative;
   overflow: hidden;
   min-height: 100%;
-  background: linear-gradient(135deg, #dbeafe 0%, #60a5fa 45%, #2563eb 75%, #1e40af 100%);
+  background: #0a1330;
+}
+
+/* The lit windows of the skyline picture blink slowly; a person who asked their device for less motion sees them still. */
+.login-window {
+  opacity: 0.85;
+  animation: loginWindowGlow 6s ease-in-out infinite;
+}
+
+.login-window.is-slow {
+  animation-duration: 9s;
+  animation-delay: -3s;
+}
+
+@keyframes loginWindowGlow {
+  0%, 100% { opacity: 0.85; }
+  50% { opacity: 0.35; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .login-window {
+    animation: none;
+  }
 }
 
 .login-art-svg {

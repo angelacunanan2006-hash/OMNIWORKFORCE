@@ -132,3 +132,113 @@
   display: flex;
   justify-content: flex-end;
 }
+
+
+/* The list on the left of the full AI page: New chat, Recents, and a three-dots menu on each chat. */
+.ai-history.is-sidebar {
+  width: 100%;
+  max-height: none;
+  height: 100%;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  background: transparent;
+  padding: 14px 10px;
+  grid-auto-rows: min-content;
+}
+.ai-history-new {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 9px 12px;
+  border: 1px solid var(--border, #dfe3ea);
+  border-radius: 10px;
+  background: #fff;
+  color: var(--text-main, #111827);
+  font: inherit;
+  font-size: 0.85rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+.ai-history-new:hover {
+  background: #f1f5f9;
+}
+.ai-history-recents {
+  margin: 8px 6px 0;
+  font-size: 0.7rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: #64748b;
+}
+.ai-history.is-sidebar .ai-history-item {
+  position: relative;
+}
+.ai-history-more {
+  display: inline-grid;
+  place-items: center;
+  flex-shrink: 0;
+  width: 30px;
+  height: 30px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: #5b6472;
+  cursor: pointer;
+  opacity: 0.55;
+}
+.ai-history-item:hover .ai-history-more,
+.ai-history-more:focus-visible,
+.ai-history-more[aria-expanded="true"] {
+  opacity: 1;
+  background: #e8ecf3;
+  color: #111827;
+}
+.ai-history-menu {
+  position: absolute;
+  top: calc(100% - 4px);
+  right: 4px;
+  z-index: 30;
+  min-width: 140px;
+  padding: 4px;
+  border: 1px solid var(--border, #dfe3ea);
+  border-radius: 10px;
+  background: #fff;
+  box-shadow: 0 10px 28px rgba(15, 23, 42, 0.18);
+}
+.ai-history-menu button {
+  width: 100%;
+  text-align: left;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  font: inherit;
+  font-size: 0.82rem;
+  cursor: pointer;
+}
+.ai-history-menu button:hover,
+.ai-history-menu button:focus-visible {
+  background: #f1f5f9;
+}
+.ai-history-menu-danger {
+  color: #b42318;
+}
+.ai-history-toprow {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.ai-history-toprow .ai-history-new {
+  flex: 1;
+  min-width: 0;
+}
+.ai-history-slide-close {
+  display: none;
+}
+@media (max-width: 1099px) {
+  .ai-history-slide-close {
+    display: inline-grid;
+  }
+}

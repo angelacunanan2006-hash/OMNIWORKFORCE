@@ -103,6 +103,12 @@ async function openSavedChat(u, title) {
   await u.click(await within(panel).findByRole("button", { name: new RegExp(`^${title}`) }));
 }
 
+// On the full AI page every chat has a three-dots menu; Delete is inside it.
+async function pressDeleteInMenu(u, panel, title) {
+  await u.click(within(panel).getByRole("button", { name: `Options for chat: ${title}` }));
+  await u.click(within(within(panel).getByRole("menu")).getByRole("menuitem", { name: "Delete" }));
+}
+
 // The accept list is a hint for the file picker; the app must also refuse wrong files that arrive another way (drag, paste).
 const user = () => userEvent.setup({ applyAccept: false });
 
@@ -252,12 +258,12 @@ describe("chat history", () => {
     const panel = await screen.findByRole("region", { name: "Chat history" });
     await within(panel).findByText("File: notes.txt");
 
-    await u.click(within(panel).getByRole("button", { name: "Delete chat: File: notes.txt" }));
+    await pressDeleteInMenu(u, panel, "File: notes.txt");
     expect(calls.some((c) => c.method === "DELETE")).toBe(false);
     await u.click(within(panel).getByRole("button", { name: "Keep" }));
     expect(within(panel).getByText("File: notes.txt")).toBeTruthy();
 
-    await u.click(within(panel).getByRole("button", { name: "Delete chat: File: notes.txt" }));
+    await pressDeleteInMenu(u, panel, "File: notes.txt");
     await u.click(within(panel).getByRole("button", { name: "Delete" }));
     await waitFor(() => expect(within(panel).queryByText("File: notes.txt")).toBeNull());
     expect(calls.find((c) => c.method === "DELETE").path).toContain("/conversations/c-2");
@@ -273,7 +279,8 @@ describe("chat history", () => {
 
     await u.click(screen.getByRole("button", { name: "History" }));
     const panel = await screen.findByRole("region", { name: "Chat history" });
-    await u.click(await within(panel).findByRole("button", { name: "Delete chat: My latest payslip" }));
+    await within(panel).findByText("My latest payslip");
+    await pressDeleteInMenu(u, panel, "My latest payslip");
     await u.click(within(panel).getByRole("button", { name: "Delete" }));
     await waitFor(() => expect(screen.queryByText("Your latest payslip is for November.")).toBeNull());
   });
@@ -328,5 +335,62 @@ describe("chat history", () => {
     renderDock();
     await openSavedChat(u, "My latest payslip");
     await screen.findByText("Your latest payslip is for November.");
+  });
+});
+
+describe("the list of chats on the full AI page", () => {
+  it("opens with the three-lines button, has New chat and a three-dots menu, and closes with the button", async () => {
+    fakeServer();
+    const u = user();
+    renderWorkspace();
+    expect(screen.queryByRole("region", { name: "Chat history" })).toBeNull();
+
+    const toggle = screen.getByRole("button", { name: "History" });
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+    await u.click(toggle);
+    const panel = await screen.findByRole("region", { name: "Chat history" });
+    expect(toggle.getAttribute("aria-expanded")).toBe("true");
+    expect(within(panel).getByRole("button", { name: "New chat" })).toBeTruthy();
+    expect(within(panel).getByText("Recents")).toBeTruthy();
+    await within(panel).findByText("My latest payslip");
+
+    // the three dots hold the chat's actions (only Delete for now); no loose trash buttons
+    expect(within(panel).queryByRole("button", { name: /^Delete chat:/ })).toBeNull();
+    await u.click(within(panel).getByRole("button", { name: "Options for chat: My latest payslip" }));
+    const menu = within(panel).getByRole("menu");
+    expect(within(menu).getAllByRole("menuitem").map((item) => item.textContent)).toEqual(["Delete"]);
+    await u.keyboard("{Escape}");
+    expect(within(panel).queryByRole("menu")).toBeNull();
+
+    await u.click(toggle);
+    expect(screen.queryByRole("region", { name: "Chat history" })).toBeNull();
+  });
+
+  it("closes the three-dots menu when you click somewhere else, and only one menu is open at a time", async () => {
+    fakeServer();
+    const u = user();
+    renderWorkspace();
+    await u.click(screen.getByRole("button", { name: "History" }));
+    const panel = await screen.findByRole("region", { name: "Chat history" });
+    await within(panel).findByText("My latest payslip");
+
+    await u.click(within(panel).getByRole("button", { name: "Options for chat: My latest payslip" }));
+    await u.click(within(panel).getByRole("button", { name: "Options for chat: File: notes.txt" }));
+    expect(within(panel).getAllByRole("menu")).toHaveLength(1);
+    await u.click(screen.getByRole("log"));
+    expect(within(panel).queryByRole("menu")).toBeNull();
+  });
+
+  it("New chat in the list starts an empty conversation", async () => {
+    fakeServer();
+    const u = user();
+    renderWorkspace();
+    await openSavedChat(u, "My latest payslip");
+    await screen.findByText("Your latest payslip is for November.");
+
+    await u.click(screen.getByRole("button", { name: "History" }));
+    const panel = await screen.findByRole("region", { name: "Chat history" });
+    await u.click(within(panel).getByRole("button", { name: "New chat" }));
+    await waitFor(() => expect(screen.queryByText("Your latest payslip is for November.")).toBeNull());
   });
 });

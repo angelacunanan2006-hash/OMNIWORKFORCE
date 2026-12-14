@@ -4,6 +4,7 @@ import LoginView from "./components/auth/LoginView";
 import PasswordRecoveryView from "./components/auth/PasswordRecoveryView";
 import TopNavbar from "./components/layout/TopNavbar";
 import Sidebar from "./components/layout/Sidebar";
+import useSidebarMenu from "./components/layout/useSidebarMenu";
 import ComposeModal from "./components/mail/ComposeModal";
 import WorkforceSideDock from "./components/agent/WorkforceSideDock";
 import { AiAgentSessionProvider } from "./components/agent/AiAgentSessionContext";
@@ -70,6 +71,7 @@ export default function OmniWorkforceApp() {
 		() => new URLSearchParams(window.location.search).get("resetToken") || ""
 	);
 	const auth = useAuth(showToast, () => setActiveNav("main-dash"));
+	const sidebarMenu = useSidebarMenu();
 	const { socket } = useSocket(auth.token);
 	const notificationsState = useNotifications(auth.token, auth.authHeader, socket, showToast);
 	const emails = useEmails(auth.token, auth.authHeader, socket, auth.role, showToast);
@@ -199,6 +201,8 @@ export default function OmniWorkforceApp() {
 									}}
 									logout={logout}
 									onOpenSecurity={() => setSecurityOpen(true)}
+									menuExpanded={sidebarMenu.expanded}
+									onToggleMenu={sidebarMenu.toggle}
 									aiDockOpen={aiDockOpen}
 									onToggleAiDock={() => setAiDockOpen((open) => !open)}
 									hideAiToggle={activeNav === "ai-agent"}
@@ -212,6 +216,11 @@ export default function OmniWorkforceApp() {
 										role={auth.role}
 										activeNav={activeNav}
 										switchNavTab={switchNavTab}
+										email={auth.loggedInEmail}
+										onLogout={logout}
+										expanded={sidebarMenu.expanded}
+										isPhone={sidebarMenu.isPhone}
+										onCloseDrawer={sidebarMenu.closeDrawer}
 									/>
 									<main className="main-content">
 										<AnimatePresence mode="wait">

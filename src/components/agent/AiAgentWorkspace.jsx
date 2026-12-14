@@ -14,6 +14,10 @@ import SlashCommandMenu from "./SlashCommandMenu";
 import { getQuickActionCategories, getQuickActionsForRole, getStarterActionsForRole, getWelcomeTopics } from "./aiAgentCatalog";
 import "./AiAgentWorkspace.css";
 
+// Same width as the matching rule in AiAgentWorkspace.css.
+const LIST_STAYS_OPEN_FROM = 1100;
+const listStaysOpen = () => typeof window !== "undefined" && window.innerWidth >= LIST_STAYS_OPEN_FROM;
+
 export default function AiAgentWorkspace({
   role,
   email,
@@ -42,7 +46,8 @@ export default function AiAgentWorkspace({
   } = useAiAgentSession();
 
   const attachments = useAiAttachments();
-  const [historyOpen, setHistoryOpen] = useState(false);
+  // On a wide screen the list of saved chats sits beside the conversation from the start; on a narrower one it slides over it.
+  const [historyOpen, setHistoryOpen] = useState(listStaysOpen);
   const [input, setInput] = useState("");
   const [escalating, setEscalating] = useState(false);
   const [actionsMenuOpen, setActionsMenuOpen] = useState(false);
@@ -179,8 +184,51 @@ export default function AiAgentWorkspace({
 
   return (
     <section className="agent-gemini-shell" aria-label="OmniWorkforce AI Agent">
+      {historyOpen && (
+        <aside className="agent-chats-panel" id="agent-chats-panel">
+          <AiHistoryPanel
+            open
+            variant="sidebar"
+            onClose={() => setHistoryOpen(false)}
+            conversations={conversations}
+            currentId={conversationId}
+            loading={historyLoading}
+            error={historyError}
+            busy={streaming}
+            onLoad={loadHistory}
+            onNewChat={() => {
+              clearSession();
+              attachments.clear();
+              setInput("");
+              if (!listStaysOpen()) setHistoryOpen(false);
+            }}
+            onOpen={async (id) => {
+              if ((await openConversation(id)) && !listStaysOpen()) setHistoryOpen(false);
+            }}
+            onDelete={deleteConversation}
+            onDeleteAll={deleteAllHistory}
+          />
+        </aside>
+      )}
+
+      <div className="agent-gemini-main">
       <header className="agent-gemini-topbar">
         <div className="agent-gemini-brand">
+          <button
+            type="button"
+            className={`agent-menu-btn ${historyOpen ? "active" : ""}`}
+            aria-label="History"
+            aria-expanded={historyOpen}
+            aria-controls="agent-chats-panel"
+            title={historyOpen ? "Hide your saved chats" : "Show your saved chats"}
+            onClick={() => setHistoryOpen((prev) => !prev)}
+          >
+            <Icon style={{ width: 20, height: 20 }}>
+              <line x1="3" y1="6" x2="21" y2="6" />
+              <line x1="3" y1="12" x2="21" y2="12" />
+              <line x1="3" y1="18" x2="21" y2="18" />
+            </Icon>
+          </button>
           <span className="agent-gemini-icon" aria-hidden="true">
             <AiAgentAvatar thinking={streaming} />
           </span>
@@ -198,15 +246,7 @@ export default function AiAgentWorkspace({
           >
             {escalating ? "Connecting…" : "Human Support"}
           </button>
-          <button
-            type="button"
-            className={`agent-top-btn ${historyOpen ? "active" : ""}`}
-            aria-expanded={historyOpen}
-            onClick={() => setHistoryOpen((prev) => !prev)}
-          >
-            History
-          </button>
-          {messages.length > 0 && (
+          {messages.length > 0 && !historyOpen && (
             <button
               type="button"
               className="agent-top-btn"
@@ -222,26 +262,6 @@ export default function AiAgentWorkspace({
           )}
         </div>
       </header>
-
-      {historyOpen && (
-        <div className="agent-history-pop">
-          <AiHistoryPanel
-            open
-            onClose={() => setHistoryOpen(false)}
-            conversations={conversations}
-            currentId={conversationId}
-            loading={historyLoading}
-            error={historyError}
-            busy={streaming}
-            onLoad={loadHistory}
-            onOpen={async (id) => {
-              if (await openConversation(id)) setHistoryOpen(false);
-            }}
-            onDelete={deleteConversation}
-            onDeleteAll={deleteAllHistory}
-          />
-        </div>
-      )}
 
       <div className="agent-gemini-scroll" role="log" aria-live="polite">
         <div className="agent-gemini-column">
@@ -522,6 +542,7 @@ export default function AiAgentWorkspace({
             </form>
           </div>
         </div>
+      </div>
       </div>
     </section>
   );

@@ -20,6 +20,8 @@ export default function TopNavbar({
   hideAiToggle,
   onReturnHome,
   onOpenSecurity,
+  menuExpanded = true,
+  onToggleMenu,
 }) {
   useEffect(() => {
     if (!notifDropdownOpen) return undefined;
@@ -35,6 +37,23 @@ export default function TopNavbar({
   return (
     <header className="top-navbar">
       <div className="brand-cluster">
+        {onToggleMenu && (
+          <button
+            type="button"
+            className="menu-toggle-btn"
+            onClick={onToggleMenu}
+            aria-label={menuExpanded ? "Close menu" : "Open menu"}
+            aria-expanded={menuExpanded}
+            aria-controls="owf-sidebar"
+            title={menuExpanded ? "Close menu" : "Open menu"}
+          >
+            <Icon>
+              <line x1="3" y1="6" x2="21" y2="6" />
+              <line x1="3" y1="12" x2="21" y2="12" />
+              <line x1="3" y1="18" x2="21" y2="18" />
+            </Icon>
+          </button>
+        )}
         <button
           type="button"
           className="brand-home-btn"
