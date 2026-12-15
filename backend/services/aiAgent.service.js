@@ -23,6 +23,7 @@ import { recordAudit } from "./audit.js";
 import { needsApproval, requestApproval } from "./aiApproval.js";
 import { buildUserParts } from "./aiAttachments.js";
 import { computeWorkforceAnalytics } from "./analytics.service.js";
+import { AiAttemptTimeout, AiTimeoutError, aiTimeLimits, startDeadline, withTimeLimit } from "./ai-deadline.js";
 
 const AGENT_MODEL = "gemini-4-hydrogen";
 const AGENT_FALLBACK_MODELS = [AGENT_MODEL, "gemini-3.1-flash-lite"];
@@ -282,20 +283,37 @@ function buildModelConfig(model, baseConfig = {}) {
   return baseConfig;
 }
 
-async function generateWithRetry(ai, params, maxRetries = 2) {
+async function generateWithRetry(ai, params, maxRetries = 2, deadline) {
+  const limits = aiTimeLimits();
+  const budget = deadline || startDeadline(limits.totalMs);
   let lastError;
   for (let mIdx = 0; mIdx < AGENT_FALLBACK_MODELS.length; mIdx += 1) {
     const model = AGENT_FALLBACK_MODELS[mIdx];
     const retriesForModel = mIdx === 0 ? 1 : maxRetries;
     for (let attempt = 0; attempt <= retriesForModel; attempt += 1) {
+      // Never run into Vercel's 60-second kill: stop and tell the person instead.
+      if (budget.remainingMs() < limits.minAttemptMs) throw new AiTimeoutError();
+      // This call returns the whole answer at once, so it is allowed longer than a stream's first word.
+      const attemptMs = Math.min(limits.firstResponseMs * 2, budget.remainingMs());
       try {
-        return await ai.models.generateContent({
-          ...params,
-          model,
-          config: buildModelConfig(model, params.config),
-        });
+        return await withTimeLimit(
+          ai.models.generateContent({
+            ...params,
+            model,
+            config: buildModelConfig(model, params.config),
+          }),
+          attemptMs,
+          () => new AiAttemptTimeout()
+        );
       } catch (err) {
         lastError = err;
+        if (err instanceof AiAttemptTimeout) {
+          if (mIdx < AGENT_FALLBACK_MODELS.length - 1) {
+            console.warn(`AI Agent: ${model} did not answer in time; falling back to ${AGENT_FALLBACK_MODELS[mIdx + 1]}`);
+            break;
+          }
+          throw new AiTimeoutError();
+        }
         // If this model hit quota (429) and we have another valid model available, switch immediately
         if (isQuotaError(err) && mIdx < AGENT_FALLBACK_MODELS.length - 1) {
           console.warn(`AI Agent quota hit on ${model}; falling back to ${AGENT_FALLBACK_MODELS[mIdx + 1]}`);
@@ -2537,16 +2555,22 @@ export async function runWorkforceAgent({ user, message, history = [], dashboard
 
   const executedActions = [];
   let navTarget = null;
+  const deadline = startDeadline(aiTimeLimits().totalMs);
 
   for (let round = 0; round < MAX_TOOL_ROUNDS; round += 1) {
-    const response = await generateWithRetry(ai, {
-      model: AGENT_MODEL,
-      contents,
-      config: {
-        systemInstruction,
-        tools: [{ functionDeclarations }],
+    const response = await generateWithRetry(
+      ai,
+      {
+        model: AGENT_MODEL,
+        contents,
+        config: {
+          systemInstruction,
+          tools: [{ functionDeclarations }],
+        },
       },
-    });
+      2,
+      deadline
+    );
 
     const functionCalls = response.functionCalls;
     const modelContent = response.candidates?.[0]?.content;
@@ -2738,7 +2762,9 @@ function buildContextualFollowUps(role, executedActions = [], navTarget = null) 
   return followUps.slice(0, 3);
 }
 
-async function generateStreamWithRetry(ai, params, { onDelta, signal } = {}) {
+async function generateStreamWithRetry(ai, params, { onDelta, signal, deadline } = {}) {
+  const limits = aiTimeLimits();
+  const budget = deadline || startDeadline(limits.totalMs);
   let lastError;
   for (let mIdx = 0; mIdx < AGENT_FALLBACK_MODELS.length; mIdx += 1) {
     const model = AGENT_FALLBACK_MODELS[mIdx];
@@ -2750,19 +2776,39 @@ async function generateStreamWithRetry(ai, params, { onDelta, signal } = {}) {
         abortErr.name = "AbortError";
         throw abortErr;
       }
+      // Never run into Vercel's 60-second kill: stop and tell the person instead.
+      if (budget.remainingMs() < limits.minAttemptMs) throw new AiTimeoutError();
 
       let emittedText = "";
       const collectedFunctionCalls = [];
       const collectedParts = [];
+      // A model that has not started answering by this moment is given up on.
+      const firstWordBy = Date.now() + Math.min(limits.firstResponseMs, budget.remainingMs());
+      let iterator = null;
 
       try {
-        const stream = await ai.models.generateContentStream({
-          ...params,
-          model,
-          config: buildModelConfig(model, params.config),
-        });
+        const stream = await withTimeLimit(
+          ai.models.generateContentStream({
+            ...params,
+            model,
+            config: buildModelConfig(model, params.config),
+          }),
+          firstWordBy - Date.now(),
+          () => new AiAttemptTimeout()
+        );
 
-        for await (const chunk of stream) {
+        iterator = stream[Symbol.asyncIterator]();
+        let gotFirstChunk = false;
+        for (;;) {
+          const step = await withTimeLimit(
+            iterator.next(),
+            gotFirstChunk ? budget.remainingMs() : firstWordBy - Date.now(),
+            gotFirstChunk ? () => new AiTimeoutError() : () => new AiAttemptTimeout()
+          );
+          if (step.done) break;
+          gotFirstChunk = true;
+          const chunk = step.value;
+
           if (signal?.aborted) {
             const abortErr = new Error("Request cancelled.");
             abortErr.name = "AbortError";
@@ -2802,10 +2848,25 @@ async function generateStreamWithRetry(ai, params, { onDelta, signal } = {}) {
           modelUsed: model,
         };
       } catch (err) {
+        // Let go of a stream that is stuck (best effort; never wait for it).
+        try {
+          const released = iterator?.return?.();
+          if (released && typeof released.catch === "function") released.catch(() => {});
+        } catch {
+          /* nothing to release */
+        }
         if (err?.name === "AbortError" || signal?.aborted) {
           throw err;
         }
         lastError = err;
+        if (err instanceof AiTimeoutError) throw err;
+        if (err instanceof AiAttemptTimeout) {
+          if (!emittedText && mIdx < AGENT_FALLBACK_MODELS.length - 1) {
+            console.warn(`AI Agent: ${model} did not answer in time; falling back to ${AGENT_FALLBACK_MODELS[mIdx + 1]}`);
+            break;
+          }
+          throw new AiTimeoutError();
+        }
         // Only retry/fallback safely if no text has already been streamed to the client
         if (!emittedText && isQuotaError(err) && mIdx < AGENT_FALLBACK_MODELS.length - 1) {
           console.warn(
@@ -2885,6 +2946,7 @@ export async function runWorkforceAgentStream({
   const executedActions = [];
   let navTarget = null;
   let fullReply = "";
+  const deadline = startDeadline(aiTimeLimits().totalMs);
 
   onEvent?.({
     type: "status",
@@ -2907,6 +2969,7 @@ export async function runWorkforceAgentStream({
       },
       {
         signal,
+        deadline,
         onDelta: (textChunk) => {
           roundText += textChunk;
           fullReply += textChunk;

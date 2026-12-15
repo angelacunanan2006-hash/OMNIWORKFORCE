@@ -169,13 +169,13 @@ docs/privacy.md     What personal data is held, retention, export and erase, bre
 
 ## Tests
 
-`npm test` runs two sets, 408 tests in all:
+`npm test` runs two sets, 421 tests in all:
 
-- **Server tests** (Node's test runner, 293 tests): unit tests plus end-to-end tests of the real Express
+- **Server tests** (Node's test runner, 306 tests): unit tests plus end-to-end tests of the real Express
   app over HTTP (sign-in, two-step login, lockout, session ending and server-side log-out, login timing, audit trail, rate limits, every
   role's BPO task list, payroll run steps, hiring approval, audit entries for the AI assistant,
   announcement and email attachments, backup and restore, the AI assistant's approval step with a
-  scripted stand-in model, saved AI chat history and attached files (including a file that tries
+  scripted stand-in model, a stuck or slow Gemini model, saved AI chat history and attached files (including a file that tries
   to give the assistant orders), password-reset email, list limits, personal-data export and erase,
   retention, request logging). One test checks that
   **every API route** rejects a request with no sign-in, and another checks the role table above

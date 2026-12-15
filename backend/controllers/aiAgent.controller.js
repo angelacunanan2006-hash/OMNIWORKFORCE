@@ -1,5 +1,6 @@
 import { asyncHandler } from "../middleware/asyncHandler.js";
 import { executeTool, runWorkforceAgent, runWorkforceAgentStream } from "../services/aiAgent.service.js";
+import { isAiTimeout } from "../services/ai-deadline.js";
 import { settleApproval } from "../services/aiApproval.js";
 import { DEFAULT_FILE_QUESTION, describeAttachments, prepareAiAttachments } from "../services/aiAttachments.js";
 import { deleteAllConversations, deleteConversation, getConversation, listConversations, saveTurn } from "../services/aiConversations.js";
@@ -38,6 +39,13 @@ const ROLE_CAPABILITIES = {
 };
 
 function mapAgentError(err) {
+  if (isAiTimeout(err)) {
+    return {
+      status: 504,
+      friendly: "The AI took too long to answer, so I stopped waiting. Please try again, or ask a shorter question.",
+      retryable: true,
+    };
+  }
   const status = err?.status && err.status >= 400 && err.status < 600 ? err.status : 502;
   const rawMsg = String(err?.message || "");
   let friendly = "The AI Agent could not complete your request right now. Please try again.";

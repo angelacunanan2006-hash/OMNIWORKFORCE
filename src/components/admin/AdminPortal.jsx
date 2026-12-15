@@ -265,7 +265,7 @@ export function AdminUsersPage({
                     type="password"
                     minLength={10}
                     required
-                    placeholder="New password (min 8 chars)"
+                    placeholder="New password (min 10 chars)"
                     value={resetPasswordValue}
                     disabled={profileSaving}
                     onChange={(event) => setResetPasswordValue(event.target.value)}

@@ -5,6 +5,7 @@ import { assessMfaKey, assessServerSecrets } from "./secret-strength.js";
 import { assessMail } from "./mail-config.js";
 import { MFA_PRIVILEGED_ROLES } from "./mfa.js";
 import { ROLES } from "../constants/roles.js";
+import { AiAttemptTimeout, aiTimeLimits, withTimeLimit } from "./ai-deadline.js";
 import {
   detectOutliersByGroup,
   forecastNext,
@@ -59,13 +60,19 @@ async function generateAnalyticsContent(ai, { contents, config = {} }) {
         model === "gemini-4-hydrogen"
           ? { ...config, thinkingConfig: { thinkingLevel: ThinkingLevel.LOW } }
           : config;
-      return await ai.models.generateContent({
-        model,
-        contents,
-        config: modelConfig,
-      });
+      return await withTimeLimit(
+        ai.models.generateContent({
+          model,
+          contents,
+          config: modelConfig,
+        }),
+        aiTimeLimits().firstResponseMs,
+        () => new AiAttemptTimeout()
+      );
     } catch (err) {
       lastError = err;
+      // A model that does not answer in time is skipped like one that is out of quota.
+      if (err instanceof AiAttemptTimeout) continue;
       const status = Number(err?.status || err?.code || 0);
       const msg = String(err?.message || "");
       const isQuota =

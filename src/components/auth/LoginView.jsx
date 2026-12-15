@@ -153,7 +153,7 @@ export default function LoginView({
                     ? "Two-step verification"
                     : setupRequired
                       ? "First-Run Workspace Security"
-                      : "Referral Force & Portal Access"}
+                      : "BPO Recruitment, Payroll & Task Management"}
               </div>
               <h1 className="login-heading">
                 {setupSession
@@ -209,7 +209,7 @@ export default function LoginView({
                     lineHeight: 1.5,
                   }}
                 >
-                  No default passwords are stored in this workspace. Choose a strong password (8+
+                  No default passwords are stored in this workspace. Choose a strong password (10+
                   characters) to activate your Admin Office and department accounts securely.
                 </p>
 
@@ -221,7 +221,7 @@ export default function LoginView({
                     type="password"
                     id="setupPassInput"
                     className="split-input"
-                    placeholder="At least 8 characters"
+                    placeholder="At least 10 characters"
                     value={setupPassword}
                     onChange={(event) => setSetupPassword(event.target.value)}
                     autoComplete="new-password"
@@ -312,7 +312,7 @@ export default function LoginView({
                   type={showPassword ? "text" : "password"}
                   id="loginPass"
                   className="split-input"
-                  placeholder="••••••••"
+                  placeholder="Enter your password"
                   value={password}
                   onChange={(event) => {
                     setPassword(event.target.value);
