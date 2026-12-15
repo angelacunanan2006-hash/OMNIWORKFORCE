@@ -434,3 +434,13 @@ CREATE TABLE IF NOT EXISTS ai_conversation_messages (
   created_at      TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 CREATE INDEX IF NOT EXISTS idx_ai_conversation_messages_conv ON ai_conversation_messages (conversation_id, id);
+
+-- Signed-out sign-ins. Signing out cancels that one sign-in token on the server, not just in the browser. Only the
+-- token's random id and the time it would have expired anyway are kept (no email, no role, no token). Rows are
+-- removed after they expire.
+CREATE TABLE IF NOT EXISTS revoked_sessions (
+  jti        TEXT PRIMARY KEY,
+  expires_at TIMESTAMPTZ NOT NULL,
+  revoked_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_revoked_sessions_expires ON revoked_sessions (expires_at);

@@ -1,3 +1,4 @@
+import crypto from "node:crypto";
 import jwt from "jsonwebtoken";
 import db from "../config/db.js";
 import User from "../models/User.js";
@@ -20,6 +21,7 @@ import { mailStatus } from "../services/mail-config.js";
 import { ALL_ROLES, ROLES } from "../constants/roles.js";
 import { isPublicSetupClaimAllowed } from "../config/seed-policy.js";
 import { recordAudit } from "../services/audit.js";
+import { revokeToken } from "../services/token-revocation.js";
 import { decryptSecret, decryptSecretWithAny, deriveBoxKey, deriveBoxKeys, encryptSecret } from "../services/secret-box.js";
 import { generateTotpSecret, otpauthUrl, verifyTotp } from "../services/totp.js";
 import {
@@ -52,7 +54,8 @@ function signSession(user, extraClaims = {}, expiresIn = sessionExpiresIn()) {
     // Admin MFA reset raises the stored number, which ends every older token straight away.
     { id: user.id, email: user.email, role: user.role, sv: Number(user.session_version) || 0, ...extraClaims },
     process.env.JWT_SECRET,
-    { algorithm: "HS256", expiresIn }
+    // jwtid = a random id for this one token, so signing out can cancel exactly this token.
+    { algorithm: "HS256", expiresIn, jwtid: crypto.randomUUID() }
   );
 }
 
@@ -183,6 +186,10 @@ export const login = asyncHandler(async (req, res) => {
   const normalizedEmail = typeof email === "string" ? email.trim() : "";
   const user = normalizedEmail ? await User.findByEmail(normalizedEmail) : null;
   const currentlyLocked = user?.locked_until && new Date(user.locked_until) > new Date();
+
+  // Unknown, not-yet-activated and locked accounts get the same slow password check as a real one,
+  // so the time the answer takes does not tell an attacker which emails have accounts.
+  if (!user || user.password_claimed === false || currentlyLocked) User.spendPasswordCheckTime(password);
 
   if (
     !user ||
@@ -315,6 +322,13 @@ export const loginMfa = asyncHandler(async (req, res) => {
   });
   const full = await User.getById(row.id);
   res.json({ token: signSession(full), user: { ...publicUser(full), mfa_enabled: true } });
+});
+
+// Signing out cancels this one sign-in token on the server (other sign-ins of the same person are untouched).
+export const logout = asyncHandler(async (req, res) => {
+  const cancelled = await revokeToken(req.auth?.jti, req.auth?.exp);
+  await recordAudit(req, { action: "auth.logout", details: { tokenCancelled: cancelled } });
+  res.json({ ok: true });
 });
 
 export const getMe = asyncHandler(async (req, res) => {

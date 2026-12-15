@@ -1,8 +1,12 @@
 import db from "../config/db.js";
 import bcrypt from "bcryptjs";
+import crypto from "node:crypto";
 import { nextLoginFailureState } from "../services/login-lockout.js";
 import { PASSWORD_RESET_MIN_INTERVAL_MS } from "../services/password-reset.js";
 import { findRecoveryCodeIndex } from "../services/mfa.js";
+
+// Created on first use (bcrypt is slow on purpose); never matches any real password.
+let DUMMY_PASSWORD_HASH = null;
 
 const User = {
   async getAll() {
@@ -312,6 +316,15 @@ const User = {
       [role]
     );
     return rows[0]?.count ?? 0;
+  },
+
+  // Spends the same time as a real password check. Used when there is nothing real to check (unknown
+  // email, locked or not-yet-activated account) so the response time does not reveal whether an
+  // account exists. Always returns false.
+  spendPasswordCheckTime(plainPassword) {
+    if (!DUMMY_PASSWORD_HASH) DUMMY_PASSWORD_HASH = bcrypt.hashSync(crypto.randomBytes(24).toString("hex"), 10);
+    bcrypt.compareSync(typeof plainPassword === "string" ? plainPassword.slice(0, 200) : "", DUMMY_PASSWORD_HASH);
+    return false;
   },
 
   verifyPassword(plainPassword, hashedPassword) {

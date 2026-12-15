@@ -88,14 +88,29 @@ describe("useAuth: staying signed in after a page refresh", () => {
     });
   }
 
-  it("a full sign-in is saved for this tab, and log-out removes it", async () => {
-    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(json(200, { token: "fresh.jwt.token", user: employee })));
+  it("a full sign-in is saved for this tab, and log-out removes it and cancels the token on the server", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(json(200, { token: "fresh.jwt.token", user: employee }));
+    vi.stubGlobal("fetch", fetchMock);
     const { result } = setup();
     await fillAndSignIn(result);
     expect(result.current.loggedIn).toBe(true);
     expect(JSON.parse(window.sessionStorage.getItem(SESSION_STORAGE_KEY))).toEqual({ token: "fresh.jwt.token" });
     expect(window.sessionStorage.getItem(SESSION_STORAGE_KEY)).not.toMatch(/password|a-long-passphrase/);
 
+    act(() => result.current.logout());
+    expect(result.current.loggedIn).toBe(false);
+    expect(window.sessionStorage.getItem(SESSION_STORAGE_KEY)).toBeNull();
+    const logoutCall = fetchMock.mock.calls.find(([url]) => url === "/api/users/logout");
+    expect(logoutCall).toBeTruthy();
+    expect(logoutCall[1]).toMatchObject({ method: "POST", headers: { Authorization: "Bearer fresh.jwt.token" }, keepalive: true });
+  });
+
+  it("logging out still works on screen when the server cannot be reached", async () => {
+    const fetchMock = vi.fn().mockResolvedValueOnce(json(200, { token: "fresh.jwt.token", user: employee }));
+    vi.stubGlobal("fetch", fetchMock);
+    const { result } = setup();
+    await fillAndSignIn(result);
+    fetchMock.mockRejectedValue(new TypeError("offline"));
     act(() => result.current.logout());
     expect(result.current.loggedIn).toBe(false);
     expect(window.sessionStorage.getItem(SESSION_STORAGE_KEY)).toBeNull();

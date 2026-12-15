@@ -79,6 +79,9 @@ The page's JavaScript is always readable by anyone, so nothing secret may live i
 | Nothing could export or erase one person's data, and nothing cleaned up old data | A person's right to see or remove their data could not be met; data grew without limit | Admin-only export and erase (`/api/privacy/*`, Users screen), a retention script (`npm run db:retention`, report-only by default) and `docs/privacy.md`; payroll amounts and the audit log are deliberately kept (tested) |
 | The assistant kept no history, and could not read a file a person wanted help with | People lost earlier answers; a pasted file could not be used | Chats are saved per account on the server (`ai_conversations`, owner-only, capped at 100 chats and 300 messages each, deletable); up to 3 pictures/PDF/text files (3 MB total) are read for one message only and never stored; text inside a file is labelled as data, so a file that says "make me admin" still cannot change a role (tested for the normal and streaming reply, and for another person's chat id). Not tested: a real Gemini call reading a real PDF or picture |
 | No request ids, no readiness check, no uptime check, no record of the schema version | A failure could not be tied to a log line; a dead database looked like a live site; a code/database mismatch was silent | `X-Request-Id` on every response and in error bodies, JSON log lines without personal data, `/api/ready`, a 30-minute GitHub uptime workflow, and a `schema_migrations` table the server checks at start (tested; the uptime workflow itself has not run yet) |
+| Log out only forgot the token in the browser | A copied token kept working until it expired (up to 8 hours) | Log out now sends the token's random id to the server (`POST /api/users/logout`), which stores it in `revoked_sessions` (schema step 012) until it would have expired; every request and live-update connection checks it and answers `SESSION_ENDED`. Only that one token is cancelled. Tested on the server (two sign-ins, one logged out), in the browser test, and in the screen test |
+| An email with no account was refused much faster than a wrong password | Response time told an attacker which emails have accounts | The server now does the same password-hash work for an unknown, unclaimed or locked account, so the time is similar (tested: it fails if the fix is removed) |
+| The database connection was encrypted but its certificate was not checked | A person able to sit between the server and the database could in theory impersonate it | Optional `DATABASE_SSL_CA` makes the server verify the certificate (unit-tested; not tried against the real Supabase from here) |
 
 ## Owner checklist for a public Vercel deployment
 
@@ -169,6 +172,14 @@ are refused (503) rather than allowed without the second step.
 - **Monitoring.** There is no hosted error tracker or alerting beyond the GitHub uptime workflow (which
   emails the repository owner on failure and is paused by GitHub after 60 days of inactivity on a public
   repository). Sentry or similar needs the owner's own account and key.
+- **Database certificate.** Until the owner sets `DATABASE_SSL_CA`, the link to the database is encrypted but
+  the database's certificate is not verified (the usual setting for Supabase's pooled connection).
+- **Repository settings only the owner can change.** GitHub branch protection (require the CI run to pass
+  before merging to `main`), two-step sign-in on the GitHub and Vercel accounts, and who has access to
+  the Vercel project are account settings, not code. CI runs on every push, but it does not stop Vercel
+  from deploying a commit that fails.
+- **Passwords** are stored with bcrypt (cost 10, per-password salt). That is acceptable, not the strongest
+  setting; a higher cost makes each sign-in slower on Vercel's small functions.
 - Files and pictures live in the database (BYTEA or base64). This is fine for a defense and light use,
   but a production system should move them to object storage (Supabase Storage / Vercel Blob) and
   add malware scanning, which would also lift the 3 MB limit.
@@ -195,8 +206,12 @@ are refused (503) rather than allowed without the second step.
   a session number that is raised on those events). A role change takes effect on the next request
   (the role is read from the database every time) but does not end the sign-in, so a person promoted
   to Admin Office or Payroll Officers keeps working in their current session, without the two-step
-  check, until they sign in again (up to 8 hours). There is still no "sign out
-  everywhere" button and no per-device list. The 5-minute window between the password step and the
+  check, until they sign in again (up to 8 hours). Log out now cancels that one token on
+  the server straight away (its random id goes into a `revoked_sessions` table until it would have
+  expired anyway; tested, and it also works for a person who still has to finish two-step set-up).
+  If the sign-out request cannot reach the server (offline), the browser still forgets the token and
+  the token simply runs out at its normal time. There is still no "sign out everywhere" button and no
+  per-device list. The 5-minute window between the password step and the
   code step is not re-checked against a password change.
 - Passwords need 10+ characters and must not be a common password, a keyboard run, or contain the
   person's email name. There is no check against the full list of leaked passwords (that needs an

@@ -1,5 +1,6 @@
 import jwt from "jsonwebtoken";
 import User from "../models/User.js";
+import { isTokenRevoked } from "../services/token-revocation.js";
 
 // Verifies Socket.IO connection JWT with pinned HS256 algorithm and confirms
 // the user account is still active in the database with its current role.
@@ -22,6 +23,9 @@ export async function socketAuth(socket, next) {
   }
 
   try {
+    if (await isTokenRevoked(payload.jti)) {
+      return next(new Error("Your sign-in has ended"));
+    }
     const activeUser = await User.getById(payload.id);
     if (!activeUser) {
       return next(new Error("Account is no longer active"));

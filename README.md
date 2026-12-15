@@ -1,8 +1,12 @@
 # OmniWorkforce
 
-Referral, ATS recruitment, messaging, main board and payroll management for a BPO. React 19 + Vite
-on the front, Express on the back, PostgreSQL (Supabase) for data, Google Gemini for the analytics
-briefing. Runs on Vercel and in Google AI Studio.
+**OmniWorkforce: Development of an AI Agent-Assisted Web-Based Recruitment, Payroll and Task Management System for BPO Companies**
+
+One web system for a BPO company: referral recruitment with an applicant tracking (ATS) pipeline,
+payroll runs with review and approval steps, a Main Board and department email, a daily task queue
+for each of the five roles, and an AI assistant that prepares changes but waits for a person to
+approve the risky ones. React 19 + Vite on the front, Express on the back, PostgreSQL (Supabase) for
+data, Google Gemini for the AI features. Runs on Vercel and in Google AI Studio.
 
 > There are **no default accounts on a hosted deployment**. The owner sets the first admin password
 > in the hosting dashboard (see [Deploy on Vercel](#deploy-on-vercel)). Demo accounts exist only
@@ -39,6 +43,7 @@ change survives a restart, two-step sign-in is not forced, and the Admin analyti
    | `ADMIN_INITIAL_PASSWORD` | First admin's password, 12+ characters | Yes. Nobody can sign in without it |
    | `GEMINI_API_KEY` | Google AI key for the analytics briefing | Optional |
    | `MFA_ENCRYPTION_KEY` | Separate 16+ character key for authenticator data. Without it the key falls back to `JWT_SECRET`, and the Admin analytics page warns. Safe to add later: authenticator setups saved before it existed still work and move to the new key the next time that person signs in | Recommended |
+   | `DATABASE_SSL_CA` | Optional. The database's certificate authority (PEM text from the Supabase dashboard). When set, the server also checks the database's certificate, not just encrypts the connection. Without it the connection is encrypted but the certificate is not verified | Optional |
    | `TURNSTILE_SECRET_KEY`, `VITE_TURNSTILE_SITE_KEY`, `TURNSTILE_ALLOWED_HOSTNAMES` | Cloudflare Turnstile instead of the built-in puzzle | Optional |
    | `SMTP_*`, `PASSWORD_RESET_URL` | Outgoing mail for "forgot password". Without it the page says honestly that email reset is not available and to ask an Admin Office account (it never claims a link was sent) | Recommended |
 
@@ -164,10 +169,10 @@ docs/privacy.md     What personal data is held, retention, export and erase, bre
 
 ## Tests
 
-`npm test` runs two sets, 398 tests in all:
+`npm test` runs two sets, 408 tests in all:
 
-- **Server tests** (Node's test runner, 284 tests): unit tests plus end-to-end tests of the real Express
-  app over HTTP (sign-in, two-step login, lockout, session ending, audit trail, rate limits, every
+- **Server tests** (Node's test runner, 293 tests): unit tests plus end-to-end tests of the real Express
+  app over HTTP (sign-in, two-step login, lockout, session ending and server-side log-out, login timing, audit trail, rate limits, every
   role's BPO task list, payroll run steps, hiring approval, audit entries for the AI assistant,
   announcement and email attachments, backup and restore, the AI assistant's approval step with a
   scripted stand-in model, saved AI chat history and attached files (including a file that tries
@@ -175,7 +180,7 @@ docs/privacy.md     What personal data is held, retention, export and erase, bre
   retention, request logging). One test checks that
   **every API route** rejects a request with no sign-in, and another checks the role table above
   against the real server for every role.
-- **Screen tests** (Vitest + Testing Library, 114 tests): staying signed in after a refresh, the menu for each role, Main Board posting and
+- **Screen tests** (Vitest + Testing Library, 115 tests): staying signed in after a refresh, the menu for each role, Main Board posting and
   file rules, My Tasks and Team Tasks (for every role), Department Email (compose, attachments,
   reading, starring), and the sign-in screen (human check, two-step code, recovery code, first-run
   password, and that demo accounts never appear in a production build), the AI approval card, the AI

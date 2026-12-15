@@ -327,11 +327,16 @@ test("a page refresh keeps the person signed in on the same screen, and logging 
   expect(await page.evaluate(() => window.localStorage.length)).toBe(0);
 
   // Log out: the saved sign-in is gone, so a refresh shows the sign-in page.
+  const keptToken = await page.evaluate(() => JSON.parse(window.sessionStorage.getItem("owf_session")).token);
+  const stillWorks = await page.request.get("/api/users/me", { headers: { Authorization: `Bearer ${keptToken}` } });
+  expect(stillWorks.status()).toBe(200);
   const logOut = page.getByRole("button", { name: "Log out of this account" }).first();
   if (!(await logOut.isVisible())) await page.getByRole("button", { name: "Open menu" }).click(); // phone: the menu is a drawer
   await logOut.click();
   await expect(page.locator("#emailInput")).toBeVisible();
   expect(await page.evaluate(() => window.sessionStorage.getItem("owf_session"))).toBeNull();
+  // The server cancelled that exact token too: a copy of it is useless now.
+  await expect.poll(async () => (await page.request.get("/api/users/me", { headers: { Authorization: `Bearer ${keptToken}` } })).status()).toBe(401);
   await page.reload();
   await expect(page.locator("#emailInput")).toBeVisible();
   await expect(page.locator("#appView")).toHaveCount(0);

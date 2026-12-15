@@ -21,6 +21,9 @@ router.post("/password/reset", usersController.resetPassword);
 // kept for this tab is still valid (requireAuth also rejects a deleted account or an ended session).
 router.get("/me", requireAuth, usersController.getMe);
 
+// Signing out: cancels this sign-in token on the server.
+router.post("/logout", requireAuth, usersController.logout);
+
 // Authenticated self-service password rotation
 router.patch("/me/password", requireAuth, auditRoute("auth.password.change_own", { entityType: "user" }), usersController.changeOwnPassword);
 

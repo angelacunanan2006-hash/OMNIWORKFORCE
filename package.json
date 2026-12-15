@@ -1,5 +1,6 @@
 {
-  "name": "react-example",
+  "name": "omniworkforce",
+  "description": "OmniWorkforce: an AI agent-assisted, web-based recruitment, payroll and task management system for BPO companies.",
   "private": true,
   "version": "0.0.0",
   "type": "module",

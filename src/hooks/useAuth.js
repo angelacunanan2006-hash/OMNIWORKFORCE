@@ -206,6 +206,16 @@ export default function useAuth(showToast, onLogin, onRestore) {
   const finishMfaSetup = ({ token: newToken, user }) => startSession(newToken, user);
 
   const logout = () => {
+    // Tell the server to cancel this sign-in token, so a copy of it stops working at once. Not awaited:
+    // the person is signed out on screen straight away, even if the network is slow or down.
+    const endingToken = token || setupSession?.token;
+    if (endingToken) {
+      fetch(`${API_BASE}/users/logout`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${endingToken}` },
+        keepalive: true,
+      }).catch(() => {});
+    }
     // Wipe saved AI chat history etc. so a shared computer leaks nothing after logout.
     purgeBrowserStorage();
     forgetSavedToken();

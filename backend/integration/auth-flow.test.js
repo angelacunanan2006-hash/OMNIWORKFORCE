@@ -281,6 +281,63 @@ test("a user with an optional role can switch MFA off with password and code", a
   assert.ok(again.body.token, "back to password-only sign-in");
 });
 
+test("refusing an email that has no account takes as long as refusing a wrong password, so timing reveals nothing", async () => {
+  const { default: bcrypt } = await import("bcryptjs");
+  const realHash = bcrypt.hashSync("some-other-password", 10);
+  const started = performance.now();
+  bcrypt.compareSync("wrong-guess", realHash);
+  const oneRealCheck = performance.now() - started;
+
+  const timeIt = async (email) => {
+    const t = performance.now();
+    const r = await login(email, "definitely-wrong-password");
+    assert.equal(r.status, 401);
+    return performance.now() - t;
+  };
+  await timeIt("warm.up@omniworkforce.ph");
+  const unknown = Math.min(await timeIt("nobody.one@omniworkforce.ph"), await timeIt("nobody.two@omniworkforce.ph"));
+  assert.ok(unknown >= oneRealCheck * 0.5, `unknown email answered in ${unknown.toFixed(1)} ms; one real password check takes ${oneRealCheck.toFixed(1)} ms`);
+});
+
+test("signing out cancels that one sign-in token on the server, and only that one", async () => {
+  const first = (await login("employee@omniworkforce.ph")).body.token;
+  const second = (await login("employee@omniworkforce.ph")).body.token; // the same person on another device
+  assert.notEqual(first, second, "every sign-in gets its own token id");
+  assert.equal((await call("GET", "/api/users/me", { token: first })).status, 200);
+  assert.equal((await call("GET", "/api/users/me", { token: second })).status, 200);
+
+  const out = await call("POST", "/api/users/logout", { token: first });
+  assert.equal(out.status, 200, JSON.stringify(out.body));
+  assert.deepEqual(out.body, { ok: true });
+
+  // The copied token is dead even though its signature is valid and it has not expired.
+  const dead = await call("GET", "/api/users/me", { token: first });
+  assert.equal(dead.status, 401);
+  assert.equal(dead.body.code, "SESSION_ENDED");
+  assert.equal((await call("GET", "/api/notifications", { token: first })).status, 401, "every route refuses it, not only /me");
+  assert.equal((await call("POST", "/api/users/logout", { token: first })).status, 401, "signing out twice is refused, not an error page");
+  // The other device keeps working.
+  assert.equal((await call("GET", "/api/users/me", { token: second })).status, 200);
+
+  // Only the random token id is stored: never the token, the email or the role.
+  const stored = (await db.query("SELECT * FROM revoked_sessions")).rows;
+  const { jti } = jwt.decode(first);
+  assert.ok(stored.some((row) => row.jti === jti));
+  assert.equal(JSON.stringify(stored).includes(first), false);
+  assert.equal(JSON.stringify(stored).includes("employee@"), false);
+  await waitForAudit("auth.logout");
+
+  // A token from before this feature (no id) cannot be cancelled one by one, but is not broken by it.
+  const decoded = jwt.decode(second);
+  const legacy = jwt.sign({ id: decoded.id, email: decoded.email, role: decoded.role, sv: decoded.sv }, process.env.JWT_SECRET, {
+    algorithm: "HS256",
+    expiresIn: "1h",
+  });
+  assert.equal((await call("GET", "/api/users/me", { token: legacy })).status, 200);
+  assert.equal((await call("POST", "/api/users/logout", { token: legacy })).status, 200);
+  assert.equal((await call("GET", "/api/users/me", { token: legacy })).status, 200);
+});
+
 test("adding MFA_ENCRYPTION_KEY later keeps existing authenticator setups working and moves them to the new key", async () => {
   const { deriveBoxKey } = await import("../services/secret-box.js");
   const { decryptSecret } = await import("../services/secret-box.js");
@@ -429,6 +486,22 @@ test("a password change ends every older sign-in at once, and only the new one k
   // Signing in again works with the new password, and the old password no longer does.
   assert.equal((await login("session.check@omniworkforce.ph", "river-lamp-stone-47")).status, 401);
   assert.equal((await login("session.check@omniworkforce.ph", "another-long-passphrase-9")).status, 200);
+});
+
+test("a person who still has to set up two-step sign-in can sign out too", async () => {
+  const admin = globalThis.__adminToken;
+  const email = "setup.logout@omniworkforce.ph";
+  await createUser(admin, email, "Payroll Officers");
+  process.env.REQUIRE_MFA = "true"; // as on a real database: Payroll must enrol before doing anything else
+  try {
+    const limited = (await login(email, "Sup3r-secret-pass")).body;
+    assert.equal(limited.mfaSetupRequired, true);
+    assert.equal((await call("GET", "/api/notifications", { token: limited.token })).status, 403);
+    assert.equal((await call("POST", "/api/users/logout", { token: limited.token })).status, 200);
+    assert.equal((await call("GET", "/api/users/me/mfa", { token: limited.token })).status, 401, "the limited token is dead afterwards");
+  } finally {
+    delete process.env.REQUIRE_MFA;
+  }
 });
 
 test("sign-ins issued before this feature existed (no version number) keep working until the password changes", async () => {

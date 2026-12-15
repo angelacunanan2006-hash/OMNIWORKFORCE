@@ -1,5 +1,6 @@
 import jwt from "jsonwebtoken";
 import User from "../models/User.js";
+import { isTokenRevoked } from "../services/token-revocation.js";
 
 // Reads "Authorization: Bearer <token>", verifies its HS256 signature, and confirms
 // the account still exists with its current database role. Deleted or demoted users
@@ -30,7 +31,8 @@ export async function requireAuth(req, res, next) {
 
   // A session issued to a privileged account that has not enrolled in MFA yet can do
   // nothing except finish enrolling.
-  if (payload.mfaSetup && !String(req.originalUrl || "").startsWith("/api/users/me/mfa")) {
+  const url = String(req.originalUrl || "");
+  if (payload.mfaSetup && !url.startsWith("/api/users/me/mfa") && !url.startsWith("/api/users/logout")) {
     return res.status(403).json({
       error: "Set up multi-factor authentication to continue.",
       code: "MFA_SETUP_REQUIRED",
@@ -38,6 +40,13 @@ export async function requireAuth(req, res, next) {
   }
 
   try {
+    // A token the person signed out of is dead from then on, even though its signature is still valid.
+    if (await isTokenRevoked(payload.jti)) {
+      return res.status(401).json({
+        error: "Your sign-in has ended. Please sign in again.",
+        code: "SESSION_ENDED",
+      });
+    }
     const activeUser = await User.getById(payload.id);
     if (!activeUser) {
       return res.status(401).json({ error: "Account is no longer active. Please sign in again." });
@@ -54,6 +63,7 @@ export async function requireAuth(req, res, next) {
       email: activeUser.email,
       role: activeUser.role,
     };
+    req.auth = { jti: payload.jti, exp: payload.exp };
     return next();
   } catch (err) {
     return next(err);

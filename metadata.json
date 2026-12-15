@@ -1,6 +1,6 @@
 {
   "name": "OmniWorkforce",
-  "description": "OmniWorkforce referral, ATS recruitment, messaging, main board, and payroll management platform.",
+  "description": "OmniWorkforce: an AI agent-assisted, web-based recruitment, payroll and task management system for BPO companies.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

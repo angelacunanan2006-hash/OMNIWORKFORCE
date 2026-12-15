@@ -1,3 +1,4 @@
+import { poolSslSettings } from "./database-ssl.js";
 import pg from "pg";
 import { PGlite } from "@electric-sql/pglite";
 import "dotenv/config";
@@ -88,9 +89,13 @@ export async function ensureDatabaseReady() {
           ? false
           : sslMode === "require" || sslMode === "verify-ca" || sslMode === "verify-full" || !isLocalHost;
 
+      const tls = poolSslSettings(rawUrl, useSsl, process.env.DATABASE_SSL_CA);
+      if (useSsl && !tls.verified && String(process.env.DATABASE_SSL_CA || "").trim()) {
+        console.warn("DATABASE_SSL_CA is set but is not a readable PEM certificate; the database certificate is NOT being verified.");
+      }
       const pool = new Pool({
-        connectionString: rawUrl,
-        ssl: useSsl ? { rejectUnauthorized: false } : false,
+        connectionString: tls.connectionString,
+        ssl: tls.ssl,
         connectionTimeoutMillis: 5000,
       });
 

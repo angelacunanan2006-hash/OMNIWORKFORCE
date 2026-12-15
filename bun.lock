@@ -3,7 +3,7 @@
   "configVersion": 1,
   "workspaces": {
     "": {
-      "name": "react-example",
+      "name": "omniworkforce",
       "dependencies": {
         "@electric-sql/pglite": "^0.6.1",
         "@google/genai": "^3.7.0",
