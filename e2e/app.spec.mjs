@@ -233,7 +233,7 @@ async function tryHistoryAndAttach(page, assistant, where) {
   await expect(assistant.getByRole("button", { name: "Attach files" })).toBeVisible();
   await expectNoHorizontalOverflow(page, `${where}: start`);
 
-  const toggle = assistant.getByRole("button", { name: "History" });
+  const toggle = assistant.getByRole("button", { name: "History", exact: true });
   const panel = assistant.getByRole("region", { name: "Chat history" });
   if (where === "full page") {
     // On the full page the list of chats sits on the left from the start on a wide screen, and slides over the
@@ -319,5 +319,132 @@ test("the three-lines menu button folds the menu on a computer and opens it as a
   // The log-out icon is there folded and open, on every screen size.
   await menu.getByRole("button", { name: "Log out of this account" }).click();
   await expect(page.locator("#emailInput")).toBeVisible();
+  expect(problems).toEqual([]);
+});
+
+// ---- The AI assistant, end to end: the real Google library talks to a pretend Gemini (scripts/fake-gemini.mjs) ----
+
+// A real 1x1 picture, so the server's "is it really a picture" check passes.
+const TINY_PNG = Buffer.from(
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==",
+  "base64"
+);
+
+async function openAssistantPage(page) {
+  await page.getByRole("complementary", { name: "Workspace navigation" }).getByRole("button", { name: "AI Agent" }).click();
+  await waitForScreenToSettle(page);
+  return page.locator(".agent-gemini-shell");
+}
+
+/** The list of saved chats: open already on a wide screen, opened with the three-lines button on a narrow one. */
+async function openChatList(shell) {
+  const toggle = shell.getByRole("button", { name: "History", exact: true });
+  if ((await toggle.getAttribute("aria-expanded")) !== "true") await toggle.click();
+  const panel = shell.getByRole("region", { name: "Chat history" });
+  await expect(panel).toBeVisible();
+  return panel;
+}
+
+async function ask(shell, question) {
+  await shell.getByRole("textbox", { name: "Ask OmniWorkforce AI" }).fill(question);
+  await shell.getByRole("button", { name: "Send message" }).click();
+}
+
+async function deleteSavedChat(shell, titleStart) {
+  const panel = await openChatList(shell);
+  const options = panel.getByRole("button", { name: new RegExp(`^Options for chat: ${titleStart}`) });
+  if ((await options.count()) === 0) return;
+  await options.first().click();
+  await panel.getByRole("menuitem", { name: "Delete" }).click();
+  await panel.getByRole("button", { name: "Delete", exact: true }).click();
+}
+
+test("employee: the AI answer is streamed, saved, listed, reopened and deleted", async ({ page }, testInfo) => {
+  const problems = watchForPageErrors(page);
+  await signInAndWait(page, "employee");
+  await waitForScreenToSettle(page);
+  const shell = await openAssistantPage(page);
+  const question = `Stand-in check ${testInfo.project.name} leave balance`;
+  try {
+    await ask(shell, question);
+    await expect(shell.getByText(`Stand-in answer. You asked: "${question}".`)).toBeVisible({ timeout: 20_000 });
+    await expect(shell.getByText("The safety rules were sent with the question.")).toBeVisible();
+
+    // The server saved the finished answer: it is in the list, and still there after signing in again.
+    let panel = await openChatList(shell);
+    await expect(panel.getByRole("button", { name: new RegExp(`^Stand-in check ${testInfo.project.name}`) })).toBeVisible();
+    // A full reload signs the person out (the sign-in is kept only in memory), so the chat has to come back from the server.
+    await page.reload();
+    await signInAndWait(page, "employee");
+    await waitForScreenToSettle(page);
+
+    // A new chat is empty; opening the saved chat brings the whole conversation back.
+    const reloaded = await openAssistantPage(page).catch(() => page.locator(".agent-gemini-shell"));
+    panel = await openChatList(reloaded);
+    await panel.getByRole("button", { name: "New chat" }).click();
+    await expect(reloaded.getByText(`You asked: "${question}"`)).toHaveCount(0);
+    panel = await openChatList(reloaded);
+    await panel.getByRole("button", { name: new RegExp(`^Stand-in check ${testInfo.project.name}`) }).first().click();
+    await expect(reloaded.getByText(`Stand-in answer. You asked: "${question}".`)).toBeVisible();
+    await expectNoHorizontalOverflow(page, "AI answer and chat list");
+  } finally {
+    await deleteSavedChat(page.locator(".agent-gemini-shell"), `Stand-in check ${testInfo.project.name}`);
+  }
+  const panelAfter = await openChatList(page.locator(".agent-gemini-shell"));
+  await expect(panelAfter.getByRole("button", { name: new RegExp(`^Stand-in check ${testInfo.project.name}`) })).toHaveCount(0);
+  expect(problems).toEqual([]);
+});
+
+test("employee: an attached text file and a picture really reach the model, and the file contents are not saved", async ({ page }, testInfo) => {
+  const problems = watchForPageErrors(page);
+  await signInAndWait(page, "employee");
+  await waitForScreenToSettle(page);
+  const shell = await openAssistantPage(page);
+  const stem = `Stand-in file ${testInfo.project.name}`;
+  const opening = "Leave note: five days carry over each year.";
+  const tail = "SECRET-TAIL-TOKEN-91827";
+  const text = `${opening} ${"filler words ".repeat(40)}${tail}`;
+  try {
+    await shell.getByLabel("Choose files to attach").setInputFiles([
+      { name: "leave-note.txt", mimeType: "text/plain", buffer: Buffer.from(text) },
+      { name: "badge.png", mimeType: "image/png", buffer: TINY_PNG },
+    ]);
+    await expect(shell.getByRole("list", { name: "Files to send with your message" })).toBeVisible();
+    await ask(shell, `${stem} what does the note say`);
+
+    // The whole text file and the picture arrived (the pretend model counts them), through the real library.
+    await expect(shell.getByText(`I read the text file leave-note.txt. It starts with: "${opening}`, { exact: false })).toBeVisible({ timeout: 20_000 });
+    await expect(shell.getByText(`It has ${text.length} characters in total.`, { exact: false })).toBeVisible();
+    await expect(shell.getByText(`I received a image/png file of ${TINY_PNG.length} bytes.`, { exact: false })).toBeVisible();
+    await expect(shell.getByRole("list", { name: "Files to send with your message" })).toHaveCount(0); // sent: the tray is empty again
+
+    // After a reload and reopening the chat, the file names are still shown but the file contents were never kept.
+    // A full reload signs the person out (the sign-in is kept only in memory), so the chat has to come back from the server.
+    await page.reload();
+    await signInAndWait(page, "employee");
+    await waitForScreenToSettle(page);
+    const reloaded = await openAssistantPage(page).catch(() => page.locator(".agent-gemini-shell"));
+    let panel = await openChatList(reloaded);
+    await panel.getByRole("button", { name: "New chat" }).click();
+    panel = await openChatList(reloaded);
+    await panel.getByRole("button", { name: new RegExp(`^${stem}`) }).first().click();
+    await expect(reloaded.getByText("leave-note.txt").first()).toBeVisible();
+    await expect(reloaded.getByText("badge.png").first()).toBeVisible();
+    await expect(reloaded.getByText(tail)).toHaveCount(0);
+    await expectNoHorizontalOverflow(page, "AI answer with files");
+  } finally {
+    await deleteSavedChat(page.locator(".agent-gemini-shell"), stem);
+  }
+  expect(problems).toEqual([]);
+});
+
+test("employee: the AI assistant refuses a program file before it reaches the model", async ({ page }) => {
+  const problems = watchForPageErrors(page);
+  await signInAndWait(page, "employee");
+  await waitForScreenToSettle(page);
+  const shell = await openAssistantPage(page);
+  await shell.getByLabel("Choose files to attach").setInputFiles({ name: "run-me.exe", mimeType: "application/octet-stream", buffer: Buffer.from("MZ not a real program") });
+  await expect(shell.getByRole("alert").or(shell.getByText(/can't be read|not supported|only/i)).first()).toBeVisible();
+  await expect(shell.getByRole("list", { name: "Files to send with your message" })).toHaveCount(0);
   expect(problems).toEqual([]);
 });

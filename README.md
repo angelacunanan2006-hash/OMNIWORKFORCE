@@ -187,9 +187,13 @@ Two more checks run in GitHub Actions on every push (see `.github/workflows/ci.y
   server (set `TEST_DATABASE_URL` to an empty database; it expects a fresh one each time). A second step
   runs the real backup and restore commands and compares every table of the copy with the original.
 - **Real browsers.** `npm run test:e2e` builds the site and drives it with Playwright in Chrome,
-  Firefox and Safari's engine (WebKit), on a desktop and on phone-sized screens (16 tests in each of
+  Firefox and Safari's engine (WebKit), on a desktop and on phone-sized screens (19 tests in each of
   6 combinations): sign in as every role, work the task lists, review and approve a payroll run, open the main screens, email a file to
-  another department and download it, and check that nothing sticks out past the edge of a phone.
+  another department and download it, ask the AI assistant a question with attached files and check that the
+  chat is saved, listed, reopened and deleted, and check that nothing sticks out past the edge of a phone.
+  In these tests the real Google software library runs inside the server but sends its requests to a small
+  pretend Gemini on the same computer (`scripts/fake-gemini.mjs`), so no key and no internet are needed and
+  nothing outside the computer is called. Google's own model is the one part they cannot test.
   Locally run `npx playwright install` once first. The browser tests replace only the "I am human"
   puzzle with a stand-in (as the server tests do); everything else is the real code.
 

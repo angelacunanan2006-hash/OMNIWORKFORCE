@@ -6,9 +6,11 @@
  * It serves the built site (run `npm run build` first) with the built-in temporary demo database,
  * so every run starts from the same fresh demo data and nothing outside this computer is touched.
  *
- * ONE thing is replaced, exactly as in the server tests (backend/integration/*.test.js): the
- * "I am human" puzzle, because a test robot cannot and should not solve it. Everything else, the
- * sign-in rules, access control, email, files, is the real code.
+ * TWO things are replaced. First, as in the server tests (backend/integration/*.test.js), the
+ * "I am human" puzzle, because a test robot cannot and should not solve it. Second, Google's Gemini
+ * service: the real Google software library still runs and still sends real HTTP requests, but they
+ * go to a small pretend service on this computer (scripts/fake-gemini.mjs) instead of to Google.
+ * Everything else, the sign-in rules, access control, email, files, chat saving, is the real code.
  *
  * Never use this file to run a public site: it accepts any answer to the human check.
  */
@@ -37,6 +39,12 @@ if (process.env.VERCEL || process.env.DATABASE_URL) {
   console.error("Refusing to start: the browser-test server must only run with the temporary demo database.");
   process.exit(1);
 }
+
+// The AI assistant's answers come from the pretend service. The key is a fixed fake one, never a real key.
+const { startFakeGemini, FAKE_GEMINI_KEY } = await import("./fake-gemini.mjs");
+const fakeGemini = await startFakeGemini();
+process.env.GEMINI_API_KEY = FAKE_GEMINI_KEY;
+process.env.GOOGLE_GEMINI_BASE_URL = fakeGemini.url;
 
 process.env.NODE_ENV = "production"; // serve the built site in dist/, like the live one does
 process.env.PORT ||= "4173";
