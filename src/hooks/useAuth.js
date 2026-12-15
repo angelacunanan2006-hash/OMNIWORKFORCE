@@ -1,12 +1,44 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { purgeBrowserStorage } from "../utils/purgeBrowserStorage";
 
 const API_BASE = "/api";
 
+// The full sign-in is kept for THIS browser tab only (sessionStorage), so a page refresh does not
+// sign the person out. It disappears when the tab is closed and at log-out (every "owf_" key is
+// removed). Only a full session is ever saved: never the password, the second-step token or the
+// limited token of a person who still has to set up two-step sign-in.
+export const SESSION_STORAGE_KEY = "owf_session";
+
+function readSavedToken() {
+  try {
+    const raw = window.sessionStorage.getItem(SESSION_STORAGE_KEY);
+    const saved = raw ? JSON.parse(raw) : null;
+    return typeof saved?.token === "string" && saved.token ? saved.token : null;
+  } catch {
+    return null;
+  }
+}
+
+function saveToken(token) {
+  try {
+    window.sessionStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify({ token }));
+  } catch {
+    // Storage can be unavailable (private mode): the person simply signs in again after a refresh.
+  }
+}
+
+function forgetSavedToken() {
+  try {
+    window.sessionStorage.removeItem(SESSION_STORAGE_KEY);
+  } catch {
+    // nothing to remove
+  }
+}
+
 // Login is email + password now — no role dropdown. The role comes back
 // from whatever's on the account record the server finds by that email;
 // the client never chooses it.
-export default function useAuth(showToast, onLogin) {
+export default function useAuth(showToast, onLogin, onRestore) {
   const [loggedIn, setLoggedIn] = useState(false);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -22,6 +54,42 @@ export default function useAuth(showToast, onLogin) {
   // The limited token lives here, NOT in `token`, so no screen or socket can use it.
   const [setupSession, setSetupSession] = useState(null);
   const [mfaBusy, setMfaBusy] = useState(false);
+  // True only while a sign-in kept from before a page refresh is being checked with the server.
+  const [restoring, setRestoring] = useState(() => readSavedToken() !== null);
+
+  useEffect(() => {
+    const savedToken = readSavedToken();
+    if (!savedToken) return undefined;
+    let cancelled = false;
+    (async () => {
+      try {
+        const res = await fetch(`${API_BASE}/users/me`, { headers: { Authorization: `Bearer ${savedToken}` } });
+        if (cancelled) return;
+        if (!res.ok) {
+          // Ended (password changed, account removed, expired): back to the sign-in page.
+          forgetSavedToken();
+          return;
+        }
+        const { user } = await res.json();
+        if (cancelled) return;
+        setToken(savedToken);
+        setRole(user.role);
+        setLoggedInEmail(user.email);
+        setLoggedIn(true);
+        onRestore?.(user);
+      } catch {
+        // The server could not be reached: show the sign-in page but keep the saved sign-in, so a
+        // second refresh once the connection is back still works.
+      } finally {
+        if (!cancelled) setRestoring(false);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+    // Runs once, when the page loads.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const startSession = (newToken, user) => {
     setMfaChallenge(null);
@@ -29,6 +97,7 @@ export default function useAuth(showToast, onLogin) {
     setLoginError("");
     setPassword("");
     setToken(newToken);
+    saveToken(newToken);
     setRole(user.role);
     setLoggedInEmail(user.email);
     setLoggedIn(true);
@@ -139,6 +208,7 @@ export default function useAuth(showToast, onLogin) {
   const logout = () => {
     // Wipe saved AI chat history etc. so a shared computer leaks nothing after logout.
     purgeBrowserStorage();
+    forgetSavedToken();
     setLoggedIn(false);
     setEmail("");
     setPassword("");
@@ -165,7 +235,7 @@ export default function useAuth(showToast, onLogin) {
   );
 
   return {
-    loggedIn, email, setEmail, password, setPassword,
+    loggedIn, restoring, email, setEmail, password, setPassword,
     loginError, setLoginError,
     role, loggedInEmail, token, authHeader,
     captchaToken, setCaptchaToken, captchaResetSignal,

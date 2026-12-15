@@ -582,7 +582,7 @@
 
 @media (max-width: 720px) {
   .agent-gemini-shell {
-    height: calc(100vh - 104px);
+    height: calc(100vh - 112px);
     border-radius: 12px;
   }
 
@@ -741,5 +741,62 @@
     z-index: 25;
     width: min(300px, 88%);
     box-shadow: 0 14px 34px rgba(15, 23, 42, 0.25);
+  }
+}
+
+/* Short screens (most laptops): the welcome screen is tightened so it fits without a scroll bar of its own.
+   Taller screens keep the roomier layout above. */
+@media (min-width: 721px) and (max-height: 860px) {
+  .agent-gemini-scroll {
+    padding: 14px 24px 8px;
+  }
+  .agent-gemini-welcome {
+    padding: 8px 12px 8px;
+  }
+  .agent-welcome-emblem {
+    width: 44px;
+    height: 44px;
+    border-radius: 13px;
+    margin-bottom: 10px;
+  }
+  .agent-gemini-welcome h2 {
+    font-size: clamp(1.2rem, 1.9vw, 1.45rem);
+    margin-bottom: 4px;
+  }
+  .agent-gemini-welcome p {
+    font-size: 0.86rem;
+    line-height: 1.45;
+    margin-bottom: 10px;
+  }
+  .agent-gemini-welcome .agent-welcome-hint {
+    margin: 0 0 12px;
+  }
+  .agent-starter-grid {
+    gap: 8px;
+  }
+  .agent-starter-card {
+    padding: 9px 12px;
+    gap: 2px;
+  }
+  .agent-starter-card span {
+    font-size: 0.74rem;
+    line-height: 1.35;
+  }
+}
+
+/* Very short screens: only the card titles stay, the longer sentences are left out. */
+@media (min-width: 721px) and (max-height: 700px) {
+  .agent-gemini-shell {
+    height: calc(100vh - 132px);
+    min-height: 440px;
+  }
+  .agent-gemini-welcome .agent-welcome-hint,
+  .agent-starter-card span {
+    display: none;
+  }
+  .agent-welcome-emblem {
+    width: 36px;
+    height: 36px;
+    margin-bottom: 8px;
   }
 }

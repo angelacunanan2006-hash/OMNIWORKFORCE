@@ -112,6 +112,9 @@ Details, owner checklist and an honest list of limits: [`docs/security.md`](docs
   Payroll Officers on a persistent database.
 - Sign-ins end at once when a password changes or an Admin resets two-step; deleted accounts
   lose access, and demoted accounts lose their old powers, on the next request.
+- A page refresh keeps the person signed in on the same screen. The sign-in token and the open screen are
+  kept in that browser tab's session storage only (gone when the tab closes, erased on log-out) and are
+  checked with the server (`GET /api/users/me`) on every load.
 - Append-only audit log of sign-ins and of who viewed or changed people and payroll data, including
   refused attempts, job-posting changes and every change the AI assistant makes for a person
   (Admin-only page; the database refuses edits and deletes).
@@ -161,7 +164,7 @@ docs/privacy.md     What personal data is held, retention, export and erase, bre
 
 ## Tests
 
-`npm test` runs two sets, 391 tests in all:
+`npm test` runs two sets, 398 tests in all:
 
 - **Server tests** (Node's test runner, 284 tests): unit tests plus end-to-end tests of the real Express
   app over HTTP (sign-in, two-step login, lockout, session ending, audit trail, rate limits, every
@@ -172,7 +175,7 @@ docs/privacy.md     What personal data is held, retention, export and erase, bre
   retention, request logging). One test checks that
   **every API route** rejects a request with no sign-in, and another checks the role table above
   against the real server for every role.
-- **Screen tests** (Vitest + Testing Library, 107 tests): the menu for each role, Main Board posting and
+- **Screen tests** (Vitest + Testing Library, 114 tests): staying signed in after a refresh, the menu for each role, Main Board posting and
   file rules, My Tasks and Team Tasks (for every role), Department Email (compose, attachments,
   reading, starring), and the sign-in screen (human check, two-step code, recovery code, first-run
   password, and that demo accounts never appear in a production build), the AI approval card, the AI
@@ -187,10 +190,10 @@ Two more checks run in GitHub Actions on every push (see `.github/workflows/ci.y
   server (set `TEST_DATABASE_URL` to an empty database; it expects a fresh one each time). A second step
   runs the real backup and restore commands and compares every table of the copy with the original.
 - **Real browsers.** `npm run test:e2e` builds the site and drives it with Playwright in Chrome,
-  Firefox and Safari's engine (WebKit), on a desktop and on phone-sized screens (19 tests in each of
-  6 combinations): sign in as every role, work the task lists, review and approve a payroll run, open the main screens, email a file to
+  Firefox and Safari's engine (WebKit), on a desktop and on phone-sized screens (21 tests in each of
+  6 combinations; one of them, the laptop-size check, runs on desktop screens only): sign in as every role, work the task lists, review and approve a payroll run, open the main screens, email a file to
   another department and download it, ask the AI assistant a question with attached files and check that the
-  chat is saved, listed, reopened and deleted, and check that nothing sticks out past the edge of a phone.
+  chat is saved, listed, reopened and deleted, check that a page refresh keeps the person signed in on the same screen and that log-out ends it, check that the AI page fits laptop-size windows without a scroll bar of its own, and check that nothing sticks out past the edge of a phone.
   In these tests the real Google software library runs inside the server but sends its requests to a small
   pretend Gemini on the same computer (`scripts/fake-gemini.mjs`), so no key and no internet are needed and
   nothing outside the computer is called. Google's own model is the one part they cannot test.

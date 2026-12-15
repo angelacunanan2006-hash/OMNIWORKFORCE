@@ -317,6 +317,12 @@ export const loginMfa = asyncHandler(async (req, res) => {
   res.json({ token: signSession(full), user: { ...publicUser(full), mfa_enabled: true } });
 });
 
+export const getMe = asyncHandler(async (req, res) => {
+  const account = await User.getById(req.user.id);
+  if (!account) return res.status(401).json({ error: "Account is no longer active. Please sign in again." });
+  res.json({ user: publicUser(account) });
+});
+
 export const getMfaStatus = asyncHandler(async (req, res) => {
   const row = await User.getMfaRow(req.user.id);
   res.json({

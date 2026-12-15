@@ -280,6 +280,64 @@ test("employee: AI assistant History and attach controls work and fit the screen
   expect(problems).toEqual([]);
 });
 
+test("the AI page fits laptop-size screens: no scroll bar of its own on the welcome screen and none on the page", async ({ page }, testInfo) => {
+  test.skip(Boolean(testInfo.project.use.isMobile), "laptop sizes only");
+  const problems = watchForPageErrors(page);
+  await page.setViewportSize({ width: 1434, height: 740 });
+  await signInAndWait(page, "employee");
+  await waitForScreenToSettle(page);
+  const shell = await openAssistantPage(page);
+  for (const [width, height] of [[1434, 740], [1366, 650], [1536, 730]]) {
+    await page.setViewportSize({ width, height });
+    await waitForScreenToSettle(page);
+    const fit = await page.evaluate(() => {
+      const scroll = document.querySelector(".agent-gemini-scroll");
+      const box = document.querySelector(".agent-gemini-shell").getBoundingClientRect();
+      return {
+        insideScroll: scroll.scrollHeight - scroll.clientHeight,
+        pageScroll: document.documentElement.scrollHeight - window.innerHeight,
+        shellBottom: Math.round(box.bottom),
+        windowHeight: window.innerHeight,
+      };
+    });
+    expect(fit.insideScroll, `${width}x${height}: the welcome screen needs its own scroll bar`).toBeLessThanOrEqual(1);
+    expect(fit.pageScroll, `${width}x${height}: the page scrolls`).toBeLessThanOrEqual(1);
+    expect(fit.shellBottom, `${width}x${height}: the AI page runs past the bottom of the window`).toBeLessThanOrEqual(fit.windowHeight);
+    await expect(shell.getByRole("textbox", { name: "Ask OmniWorkforce AI" })).toBeInViewport();
+  }
+  expect(problems).toEqual([]);
+});
+
+test("a page refresh keeps the person signed in on the same screen, and logging out ends it", async ({ page }) => {
+  const problems = watchForPageErrors(page);
+  await signInAndWait(page, "employee");
+  await waitForScreenToSettle(page);
+  await openScreen(page, "My Tasks");
+  await expect(page.getByRole("heading", { name: "My Tasks", level: 1 })).toBeVisible();
+
+  // Refresh: still signed in, still on My Tasks, no sign-in page in between.
+  await page.reload();
+  await expect(page.locator("#appView")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "My Tasks", level: 1 })).toBeVisible();
+
+  // The saved sign-in is only a token for this tab: no password, no account data.
+  const saved = await page.evaluate(() => Object.fromEntries(Object.entries(window.sessionStorage).filter(([key]) => key.startsWith("owf_"))));
+  expect(Object.keys(saved)).toContain("owf_session");
+  expect(JSON.stringify(saved)).not.toMatch(/password|"test"/i);
+  expect(await page.evaluate(() => window.localStorage.length)).toBe(0);
+
+  // Log out: the saved sign-in is gone, so a refresh shows the sign-in page.
+  const logOut = page.getByRole("button", { name: "Log out of this account" }).first();
+  if (!(await logOut.isVisible())) await page.getByRole("button", { name: "Open menu" }).click(); // phone: the menu is a drawer
+  await logOut.click();
+  await expect(page.locator("#emailInput")).toBeVisible();
+  expect(await page.evaluate(() => window.sessionStorage.getItem("owf_session"))).toBeNull();
+  await page.reload();
+  await expect(page.locator("#emailInput")).toBeVisible();
+  await expect(page.locator("#appView")).toHaveCount(0);
+  expect(problems).toEqual([]);
+});
+
 test("the three-lines menu button folds the menu on a computer and opens it as a drawer on a phone", async ({ page }) => {
   const problems = watchForPageErrors(page);
   await signInAndWait(page, "admin");
@@ -373,9 +431,10 @@ test("employee: the AI answer is streamed, saved, listed, reopened and deleted",
     // The server saved the finished answer: it is in the list, and still there after signing in again.
     let panel = await openChatList(shell);
     await expect(panel.getByRole("button", { name: new RegExp(`^Stand-in check ${testInfo.project.name}`) })).toBeVisible();
-    // A full reload signs the person out (the sign-in is kept only in memory), so the chat has to come back from the server.
+    // A full reload keeps the person signed in on the same screen (the sign-in is kept for the tab), and the
+    // saved chat still has to come back from the server.
     await page.reload();
-    await signInAndWait(page, "employee");
+    await expect(page.locator("#appView")).toBeVisible();
     await waitForScreenToSettle(page);
 
     // A new chat is empty; opening the saved chat brings the whole conversation back.
@@ -419,9 +478,9 @@ test("employee: an attached text file and a picture really reach the model, and 
     await expect(shell.getByRole("list", { name: "Files to send with your message" })).toHaveCount(0); // sent: the tray is empty again
 
     // After a reload and reopening the chat, the file names are still shown but the file contents were never kept.
-    // A full reload signs the person out (the sign-in is kept only in memory), so the chat has to come back from the server.
+    // A full reload keeps the person signed in on the same screen, and the saved chat comes back from the server.
     await page.reload();
-    await signInAndWait(page, "employee");
+    await expect(page.locator("#appView")).toBeVisible();
     await waitForScreenToSettle(page);
     const reloaded = await openAssistantPage(page).catch(() => page.locator(".agent-gemini-shell"));
     let panel = await openChatList(reloaded);

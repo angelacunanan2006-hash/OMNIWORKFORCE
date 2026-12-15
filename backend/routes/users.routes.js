@@ -17,6 +17,10 @@ router.post("/login/mfa", usersController.loginMfa);
 router.post("/password/forgot", usersController.requestPasswordReset);
 router.post("/password/reset", usersController.resetPassword);
 
+// Who is signed in right now. The browser asks this after a page refresh to confirm that the sign-in it
+// kept for this tab is still valid (requireAuth also rejects a deleted account or an ended session).
+router.get("/me", requireAuth, usersController.getMe);
+
 // Authenticated self-service password rotation
 router.patch("/me/password", requireAuth, auditRoute("auth.password.change_own", { entityType: "user" }), usersController.changeOwnPassword);
 

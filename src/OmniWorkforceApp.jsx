@@ -1,4 +1,4 @@
-import { lazy, Suspense, useState } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
 import { AnimatePresence, MotionConfig, motion } from "motion/react";
 import LoginView from "./components/auth/LoginView";
 import PasswordRecoveryView from "./components/auth/PasswordRecoveryView";
@@ -44,6 +44,19 @@ const AdminPayrollDashboard = lazyNamed(loadAdminPortal, "AdminPayrollDashboard"
 const AdminTeamMessenger = lazyNamed(loadAdminPortal, "AdminTeamMessenger");
 const AdminUsersPage = lazyNamed(loadAdminPortal, "AdminUsersPage");
 
+// Which screen is open is kept for this browser tab only, so a page refresh returns to the same screen.
+// It is saved with the account's email and role and used only for that same account.
+const NAV_STORAGE_KEY = "owf_nav";
+
+function readSavedNav() {
+	try {
+		const saved = JSON.parse(window.sessionStorage.getItem(NAV_STORAGE_KEY) || "null");
+		return saved && typeof saved === "object" ? saved : null;
+	} catch {
+		return null;
+	}
+}
+
 function ViewFallback() {
 	return (
 		<div role="status" aria-live="polite" style={{ padding: "48px 16px", textAlign: "center", color: "var(--text-muted, #5b6b82)" }}>
@@ -70,7 +83,29 @@ export default function OmniWorkforceApp() {
 	const [passwordResetToken, setPasswordResetToken] = useState(
 		() => new URLSearchParams(window.location.search).get("resetToken") || ""
 	);
-	const auth = useAuth(showToast, () => setActiveNav("main-dash"));
+	const auth = useAuth(
+		showToast,
+		() => setActiveNav("main-dash"),
+		(user) => {
+			// A page refresh with a sign-in that is still valid: open the same screen again.
+			const saved = readSavedNav();
+			if (saved && saved.email === user.email && saved.role === user.role && typeof saved.nav === "string") {
+				setActiveNav(saved.nav);
+				if (typeof saved.sub === "string") setActiveSubTab(saved.sub);
+			}
+		}
+	);
+	useEffect(() => {
+		if (!auth.loggedIn) return;
+		try {
+			window.sessionStorage.setItem(
+				NAV_STORAGE_KEY,
+				JSON.stringify({ email: auth.loggedInEmail, role: auth.role, nav: activeNav, sub: activeSubTab })
+			);
+		} catch {
+			// Storage can be unavailable (private mode): the person lands on the dashboard after a refresh.
+		}
+	}, [auth.loggedIn, auth.loggedInEmail, auth.role, activeNav, activeSubTab]);
 	const sidebarMenu = useSidebarMenu();
 	const { socket } = useSocket(auth.token);
 	const notificationsState = useNotifications(auth.token, auth.authHeader, socket, showToast);
@@ -161,7 +196,20 @@ export default function OmniWorkforceApp() {
 			>
 				<div className="owf">
 					<AnimatePresence mode="wait">
-						{!auth.loggedIn ? (
+						{!auth.loggedIn && auth.restoring ? (
+							<motion.div
+								key="restoring"
+								role="status"
+								aria-live="polite"
+								initial={{ opacity: 0 }}
+								animate={{ opacity: 1 }}
+								exit={{ opacity: 0 }}
+								transition={{ duration: 0.2, ease: EASE_OUT }}
+								style={{ minHeight: "100vh", display: "grid", placeItems: "center", color: "var(--text-muted, #5b6b82)" }}
+							>
+								Restoring your session…
+							</motion.div>
+						) : !auth.loggedIn ? (
 							<motion.div
 								key={passwordResetToken ? "recovery" : "login"}
 								initial={{ opacity: 0 }}

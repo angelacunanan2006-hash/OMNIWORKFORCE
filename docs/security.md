@@ -15,7 +15,7 @@ The page's JavaScript is always readable by anyone, so nothing secret may live i
 | Sources (original files) | Source maps are not published, so only minified code is shown | `build.sourcemap: false` |
 | Login page and bundle | No demo emails and no demo password in a production build | Removed unless `VITE_SHOW_DEMO_ACCOUNTS=true` or a dev build |
 | Application > Storage | AI chat history and starred-email markers (keys start with `owf_`) | Erased on logout |
-| Application > Storage | Sign-in token | Kept in memory only, never in storage |
+| Application > Storage | Sign-in token (`owf_session`) and the open screen (`owf_nav`) | Kept in the browser tab's session storage so a page refresh does not sign the person out; gone when the tab is closed and erased on logout. Never the password, never a second-step or set-up token, never in local storage. After a refresh the server confirms the token with `GET /api/users/me`; a changed password, a removed account or an Admin MFA reset ends it |
 | Network (API responses) | Password hashes, lockout counters and reset tokens are never returned | Checked in the user model and login handler |
 
 ## Controls in place

@@ -399,6 +399,14 @@ test("a password change ends every older sign-in at once, and only the new one k
   const oldToken = first.body.token;
   assert.equal((await call("GET", "/api/notifications", { token: oldToken })).status, 200);
 
+  // After a page refresh the browser asks "who am I?" with the sign-in it kept for the tab.
+  const me = await call("GET", "/api/users/me", { token: oldToken });
+  assert.equal(me.status, 200, JSON.stringify(me.body));
+  assert.equal(me.body.user.email, "session.check@omniworkforce.ph");
+  assert.equal(me.body.user.role, "Agent/Employee");
+  assert.deepEqual(Object.keys(me.body.user).filter((k) => /password|mfa_|locked|failed|session_version/i.test(k)), []);
+  assert.equal((await call("GET", "/api/users/me")).status, 401, "no token, no answer");
+
   // The person changes their own password: the browser gets a fresh token, the old one dies.
   const changed = await call("PATCH", "/api/users/me/password", {
     token: oldToken,
@@ -409,6 +417,8 @@ test("a password change ends every older sign-in at once, and only the new one k
   const stale = await call("GET", "/api/notifications", { token: oldToken });
   assert.equal(stale.status, 401);
   assert.equal(stale.body.code, "SESSION_ENDED");
+  const staleMe = await call("GET", "/api/users/me", { token: oldToken });
+  assert.equal(staleMe.status, 401, "a refresh with an ended sign-in sends the person back to the sign-in page");
   assert.equal((await call("GET", "/api/notifications", { token: changed.body.token })).status, 200);
 
   // The Admin Office resets the password (a lost or stolen account): that sign-in ends too.
