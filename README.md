@@ -38,7 +38,7 @@ change survives a restart, two-step sign-in is not forced, and the Admin analyti
    | `JWT_SECRET` | Long random value (32+ characters) that signs logins | Yes |
    | `ADMIN_INITIAL_PASSWORD` | First admin's password, 12+ characters | Yes. Nobody can sign in without it |
    | `GEMINI_API_KEY` | Google AI key for the analytics briefing | Optional |
-   | `MFA_ENCRYPTION_KEY` | Separate 16+ character key for authenticator data. Without it the key falls back to `JWT_SECRET`, and the Admin analytics page warns | Recommended |
+   | `MFA_ENCRYPTION_KEY` | Separate 16+ character key for authenticator data. Without it the key falls back to `JWT_SECRET`, and the Admin analytics page warns. Safe to add later: authenticator setups saved before it existed still work and move to the new key the next time that person signs in | Recommended |
    | `TURNSTILE_SECRET_KEY`, `VITE_TURNSTILE_SITE_KEY`, `TURNSTILE_ALLOWED_HOSTNAMES` | Cloudflare Turnstile instead of the built-in puzzle | Optional |
    | `SMTP_*`, `PASSWORD_RESET_URL` | Outgoing mail for "forgot password". Without it the page says honestly that email reset is not available and to ask an Admin Office account (it never claims a link was sent) | Recommended |
 
@@ -161,9 +161,9 @@ docs/privacy.md     What personal data is held, retention, export and erase, bre
 
 ## Tests
 
-`npm test` runs two sets, 388 tests in all:
+`npm test` runs two sets, 391 tests in all:
 
-- **Server tests** (Node's test runner, 281 tests): unit tests plus end-to-end tests of the real Express
+- **Server tests** (Node's test runner, 284 tests): unit tests plus end-to-end tests of the real Express
   app over HTTP (sign-in, two-step login, lockout, session ending, audit trail, rate limits, every
   role's BPO task list, payroll run steps, hiring approval, audit entries for the AI assistant,
   announcement and email attachments, backup and restore, the AI assistant's approval step with a

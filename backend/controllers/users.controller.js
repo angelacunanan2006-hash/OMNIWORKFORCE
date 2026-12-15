@@ -20,7 +20,7 @@ import { mailStatus } from "../services/mail-config.js";
 import { ALL_ROLES, ROLES } from "../constants/roles.js";
 import { isPublicSetupClaimAllowed } from "../config/seed-policy.js";
 import { recordAudit } from "../services/audit.js";
-import { decryptSecret, deriveBoxKey, encryptSecret } from "../services/secret-box.js";
+import { decryptSecret, decryptSecretWithAny, deriveBoxKey, deriveBoxKeys, encryptSecret } from "../services/secret-box.js";
 import { generateTotpSecret, otpauthUrl, verifyTotp } from "../services/totp.js";
 import {
   MFA_ISSUER,
@@ -250,6 +250,21 @@ export const login = asyncHandler(async (req, res) => {
 const MFA_EXPIRED = "Your sign-in session expired. Please enter your password again.";
 
 // Second login step: verifies an authenticator code (or a single-use recovery code).
+/**
+ * A seed saved under an older key (JWT_SECRET, from before MFA_ENCRYPTION_KEY was added) is
+ * re-saved under the current key after a correct code, so each person moves over by signing in
+ * once. Never blocks the sign-in: if it fails, the older key still reads the seed next time.
+ */
+async function moveSeedToCurrentKey(row, secret) {
+  try {
+    const [current] = deriveBoxKeys();
+    if (decryptSecret(row.mfa_secret, current) !== null) return;
+    await User.replaceMfaSecret(row.id, row.mfa_secret, encryptSecret(secret, current));
+  } catch (error) {
+    console.error("Could not move an authenticator seed to the current key:", error?.message || error);
+  }
+}
+
 export const loginMfa = asyncHandler(async (req, res) => {
   const { mfaToken, code, recoveryCode } = req.body || {};
   let payload;
@@ -270,9 +285,10 @@ export const loginMfa = asyncHandler(async (req, res) => {
   let method = "totp";
   let recoveryLeft;
   if (typeof code === "string" && code) {
-    const secret = decryptSecret(row.mfa_secret, deriveBoxKey());
+    const secret = decryptSecretWithAny(row.mfa_secret, deriveBoxKeys());
     const step = secret ? verifyTotp(secret, code, { lastStep: Number(row.mfa_last_step) || 0 }) : null;
     ok = step !== null && (await User.consumeMfaStep(row.id, step));
+    if (ok) await moveSeedToCurrentKey(row, secret);
   } else if (typeof recoveryCode === "string" && recoveryCode) {
     method = "recovery_code";
     const result = await User.consumeRecoveryCode(row.id, recoveryCode);
@@ -332,7 +348,7 @@ export const enableMfa = asyncHandler(async (req, res) => {
   if (!row?.mfa_secret || row.mfa_enabled) {
     return res.status(409).json({ error: "Start the setup first, or MFA is already enabled." });
   }
-  const secret = decryptSecret(row.mfa_secret, deriveBoxKey());
+  const secret = decryptSecretWithAny(row.mfa_secret, deriveBoxKeys());
   const step = secret ? verifyTotp(secret, req.body?.code) : null;
   if (step === null) {
     await recordAudit(req, { action: "auth.mfa.enable_failed", outcome: "failure" });
@@ -355,7 +371,7 @@ export const disableMfa = asyncHandler(async (req, res) => {
   const { password, code } = req.body || {};
   const account = await User.findByEmail(req.user.email);
   const row = await User.getMfaRow(req.user.id);
-  const secret = row?.mfa_enabled ? decryptSecret(row.mfa_secret, deriveBoxKey()) : null;
+  const secret = row?.mfa_enabled ? decryptSecretWithAny(row.mfa_secret, deriveBoxKeys()) : null;
   const step = secret ? verifyTotp(secret, code, { lastStep: Number(row.mfa_last_step) || 0 }) : null;
   if (!account || typeof password !== "string" || !User.verifyPassword(password, account.password) || step === null) {
     await recordAudit(req, { action: "auth.mfa.disable_failed", outcome: "failure" });

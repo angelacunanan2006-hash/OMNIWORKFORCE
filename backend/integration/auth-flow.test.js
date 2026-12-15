@@ -281,6 +281,35 @@ test("a user with an optional role can switch MFA off with password and code", a
   assert.ok(again.body.token, "back to password-only sign-in");
 });
 
+test("adding MFA_ENCRYPTION_KEY later keeps existing authenticator setups working and moves them to the new key", async () => {
+  const { deriveBoxKey } = await import("../services/secret-box.js");
+  const { decryptSecret } = await import("../services/secret-box.js");
+  const hr = (await login("hr@omniworkforce.ph")).body.token;
+  const { secret } = await enrol(hr); // saved under the JWT_SECRET key, as in production today
+  const before = (await db.query("SELECT mfa_secret FROM users WHERE email = 'hr@omniworkforce.ph'")).rows[0].mfa_secret;
+  try {
+    process.env.MFA_ENCRYPTION_KEY = "added-later-dedicated-key-0123456789";
+    assert.equal(decryptSecret(before, deriveBoxKey()), null, "the new key alone cannot read the old seed");
+
+    const step1 = await login("hr@omniworkforce.ph");
+    assert.equal(step1.body.mfaRequired, true);
+    const good = await call("POST", "/api/users/login/mfa", {
+      body: { mfaToken: step1.body.mfaToken, code: totpAt(secret, Date.now() + 30_000) },
+    });
+    assert.equal(good.status, 200, "the person is not locked out by the new key: " + JSON.stringify(good.body));
+    assert.ok(good.body.token);
+
+    const after = (await db.query("SELECT mfa_secret FROM users WHERE email = 'hr@omniworkforce.ph'")).rows[0].mfa_secret;
+    assert.notEqual(after, before, "the seed was saved again");
+    assert.equal(decryptSecret(after, deriveBoxKey()), secret, "...under the new key");
+  } finally {
+    delete process.env.MFA_ENCRYPTION_KEY;
+    await db.query(
+      "UPDATE users SET mfa_enabled = false, mfa_secret = NULL, mfa_last_step = 0, mfa_recovery = '[]'::jsonb, mfa_enabled_at = NULL WHERE email = 'hr@omniworkforce.ph'"
+    );
+  }
+});
+
 test("only the Admin Office can reset someone else's MFA", async () => {
   const hr = (await login("hr@omniworkforce.ph")).body.token;
   await enrol(hr);

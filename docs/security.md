@@ -94,8 +94,10 @@ Set these in Vercel > Project > Settings > Environment Variables (Production), t
    `GEMINI_API_KEY` on Vercel. Delete the old key at https://aistudio.google.com/apikey.
 5. Recommended: `MFA_ENCRYPTION_KEY` (16+ random characters). If set, authenticator secrets are encrypted
    with it instead of `JWT_SECRET`, so you can rotate `JWT_SECRET` without breaking anyone's
-   authenticator. **Set it before anyone enrols**: changing it later makes existing authenticator
-   setups unreadable (see "Lost phone"). The Admin analytics page shows a warning until it is set.
+   authenticator. It is safe to add after people have enrolled: setups saved under `JWT_SECRET` are
+   still read, and each one is saved again under the new key the next time that person signs in with a
+   correct code (rotate `JWT_SECRET` only after everyone has signed in once). Once the key is in use,
+   never change or remove it (see "Lost phone"). The Admin analytics page shows a warning until it is set.
    Add it yourself in Vercel; nobody else needs to see the value.
 6. Recommended: mail for "forgot password": `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`,
    `SMTP_FROM` and `PASSWORD_RESET_URL` (the address of the site). Until all are set the page tells
@@ -131,8 +133,10 @@ are refused (503) rather than allowed without the second step.
   the reset is written to the audit log and the person must enrol again.
 - The only Admin lost everything: with database access, run this once, then sign in and enrol again:
   `UPDATE users SET mfa_enabled=false, mfa_secret=NULL, mfa_last_step=0, mfa_recovery='[]'::jsonb, mfa_enabled_at=NULL WHERE email='admin@your-company.com';`
-- If `MFA_ENCRYPTION_KEY` (or `JWT_SECRET` when no separate key is set) changes, stored authenticator
-  secrets can no longer be read. Recovery codes still work, then reset and re-enrol.
+- If the key in use (`MFA_ENCRYPTION_KEY`, or `JWT_SECRET` when no separate key is set) changes or is
+  removed, stored authenticator secrets can no longer be read. Recovery codes still work, then reset and
+  re-enrol. (Adding `MFA_ENCRYPTION_KEY` for the first time does not do this: the older `JWT_SECRET` key is
+  still tried.)
 
 ## Pictures and files (Main Board and email)
 

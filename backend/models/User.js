@@ -173,6 +173,16 @@ const User = {
     return rowCount > 0;
   },
 
+  // Moves an enabled seed onto a newer encryption key. Only applies if the stored value is still
+  // exactly the one that was read, so a parallel change is never overwritten.
+  async replaceMfaSecret(id, previousEncrypted, nextEncrypted) {
+    const { rowCount } = await db.query(
+      "UPDATE users SET mfa_secret = $3 WHERE id = $1 AND mfa_enabled = true AND mfa_secret = $2",
+      [id, previousEncrypted, nextEncrypted]
+    );
+    return rowCount > 0;
+  },
+
   async enableMfa(id, step, recoveryEntries) {
     const { rowCount } = await db.query(
       `UPDATE users
