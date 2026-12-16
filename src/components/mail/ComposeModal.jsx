@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import Icon from "../shared/Icon";
 import { EASE_OUT } from "../shared/MotionPrimitives";
@@ -21,6 +21,10 @@ export default function ComposeModal({
   roles,
   recipientRole,
   setRecipientRole,
+  people = [],
+  recipientUserId = "",
+  recipientUserLabel = "",
+  setRecipientUserId,
   subject,
   setSubject,
   body,
@@ -31,11 +35,36 @@ export default function ComposeModal({
   showToast,
   onClose,
   onSend,
+  onDraftWithAi,
+  replyContext = null,
 }) {
   const fileInputRef = useRef(null);
   const [dragging, setDragging] = useState(false);
+  // "Draft with AI": what the person wants to say, whether the AI is working, and the text from before the draft.
+  const [aiOpen, setAiOpen] = useState(false);
+  const [aiNote, setAiNote] = useState("");
+  const [drafting, setDrafting] = useState(false);
+  const [beforeDraft, setBeforeDraft] = useState(null);
+
+  useEffect(() => {
+    if (!open) {
+      setAiOpen(false);
+      setAiNote("");
+      setBeforeDraft(null);
+    }
+  }, [open]);
 
   const canSend = Boolean(recipientRole && subject.trim() && body.trim() && !sending);
+
+  // People of the chosen department a message can go to privately. A reply keeps its chosen person in the list
+  // even before (or without) the people list loading.
+  const peopleInRole = people.filter((person) => person.role === recipientRole);
+  const chosenPerson =
+    peopleInRole.find((person) => String(person.id) === String(recipientUserId)) ||
+    (recipientUserId ? { id: recipientUserId, email: recipientUserLabel || "the person you are replying to" } : null);
+  const personOptions = chosenPerson && !peopleInRole.some((person) => String(person.id) === String(chosenPerson.id))
+    ? [chosenPerson, ...peopleInRole]
+    : peopleInRole;
 
   const addFiles = async (fileList) => {
     const incoming = Array.from(fileList || []);
@@ -79,6 +108,35 @@ export default function ComposeModal({
     if (nextItems.length > 0) {
       setAttachments((prev) => [...prev, ...nextItems]);
     }
+  };
+
+  const runDraft = async () => {
+    if (!onDraftWithAi || drafting) return;
+    setDrafting(true);
+    try {
+      const result = await onDraftWithAi({
+        instruction: aiNote.trim(),
+        subject: subject.trim(),
+        body: body.trim(),
+        recipientRole,
+        recipientEmail: chosenPerson?.email && recipientUserId ? chosenPerson.email : "",
+        replyTo: replyContext,
+      });
+      if (!result) return;
+      setBeforeDraft({ subject, body });
+      if (result.subject) setSubject(result.subject);
+      setBody(result.body);
+      showToast?.("Draft ready. Read it and change it before you send.");
+    } finally {
+      setDrafting(false);
+    }
+  };
+
+  const undoDraft = () => {
+    if (!beforeDraft) return;
+    setSubject(beforeDraft.subject);
+    setBody(beforeDraft.body);
+    setBeforeDraft(null);
   };
 
   const handleFileChange = async (event) => {
@@ -146,7 +204,10 @@ export default function ComposeModal({
               <select
                 className="compose-select"
                 value={recipientRole}
-                onChange={(event) => setRecipientRole(event.target.value)}
+                onChange={(event) => {
+                  setRecipientRole(event.target.value);
+                  setRecipientUserId?.("");
+                }}
               >
                 <option value="">Choose a department…</option>
                 {roles.map((role) => (
@@ -156,6 +217,89 @@ export default function ComposeModal({
                 ))}
               </select>
             </label>
+
+            {recipientRole && setRecipientUserId && (
+              <label className="compose-field">
+                <span>To person</span>
+                <select
+                  className="compose-select"
+                  aria-label="To person"
+                  value={recipientUserId}
+                  onChange={(event) => setRecipientUserId(event.target.value)}
+                >
+                  <option value="">Everyone in {recipientRole}</option>
+                  {personOptions.map((person) => (
+                    <option key={person.id} value={String(person.id)}>
+                      {person.email}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
+
+            {recipientRole && (
+              <p className="compose-privacy-note" role="note">
+                {recipientUserId
+                  ? `Private: only you and ${chosenPerson?.email || "that person"} will see this message and get the notification.`
+                  : `Everyone in ${recipientRole} (and Admin Office) will see this message and get the notification. To keep it between two people, choose one person above.`}
+              </p>
+            )}
+
+            {onDraftWithAi && (
+              <div className="compose-ai">
+                <button
+                  type="button"
+                  className="compose-ai-toggle"
+                  aria-expanded={aiOpen}
+                  onClick={() => setAiOpen((value) => !value)}
+                >
+                  <Icon style={{ width: 14, height: 14 }}>
+                    <path d="M12 3l1.8 4.7L18.5 9.5l-4.7 1.8L12 16l-1.8-4.7L5.5 9.5l4.7-1.8z" />
+                    <path d="M19 15l.7 1.8 1.8.7-1.8.7L19 20l-.7-1.8-1.8-.7 1.8-.7z" />
+                  </Icon>
+                  <span>Draft with AI</span>
+                </button>
+                {aiOpen && (
+                  <div className="compose-ai-panel">
+                    <label className="compose-field">
+                      <span>What do you want to say?</span>
+                      <textarea
+                        className="compose-textarea compose-ai-note-input"
+                        aria-label="What do you want to say?"
+                        maxLength={1000}
+                        rows={2}
+                        placeholder={
+                          replyContext
+                            ? "For example: say yes, I can attend on Friday"
+                            : "For example: ask Payroll to check my overtime for the last cut-off"
+                        }
+                        value={aiNote}
+                        onChange={(event) => setAiNote(event.target.value)}
+                      />
+                    </label>
+                    <div className="compose-ai-actions">
+                      <button
+                        type="button"
+                        className="compose-ai-run"
+                        disabled={drafting || !(aiNote.trim() || subject.trim() || body.trim())}
+                        onClick={runDraft}
+                      >
+                        {drafting ? "Writing…" : body.trim() && !aiNote.trim() ? "Improve my text" : "Write my email"}
+                      </button>
+                      {beforeDraft && !drafting && (
+                        <button type="button" className="compose-ai-undo" onClick={undoDraft}>
+                          Undo
+                        </button>
+                      )}
+                    </div>
+                    <p className="compose-ai-hint">
+                      The AI only writes a draft. It does not know details you do not give it, so check names, dates and
+                      amounts, then press Send yourself.
+                    </p>
+                  </div>
+                )}
+              </div>
+            )}
 
             <label className="compose-field">
               <span>Subject</span>

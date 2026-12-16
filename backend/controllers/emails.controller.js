@@ -1,7 +1,8 @@
 import crypto from "node:crypto";
 import Email from "../models/Email.js";
+import User from "../models/User.js";
 import { asyncHandler } from "../middleware/asyncHandler.js";
-import { notifyRole } from "../services/notify.js";
+import { notifyRole, notifyUser } from "../services/notify.js";
 import { ALL_ROLES, ROLES } from "../constants/roles.js";
 import {
   DOWNLOAD_HEADERS,
@@ -72,21 +73,28 @@ export const getByFolder = asyncHandler(async (req, res) => {
     return res.json(await Email.getSent(req.user.id));
   }
   if (req.user.role === ROLES.ADMIN) {
-    return res.json(await Email.getAll());
+    return res.json(await Email.getAll(req.user.id));
   }
-  res.json(await Email.getInbox(req.user.role));
+  res.json(await Email.getInbox(req.user.id, req.user.role));
 });
 
 // recipient_role is who the message is going TO — separate from
 // req.user.role, which is who's SENDING it. sender_id is always the
 // logged-in user, never client input.
+//
+// Two kinds of message:
+//  - a DEPARTMENT message (no recipient_user_id): everyone in recipient_role sees it and is notified;
+//  - a PRIVATE message (recipient_user_id = one person, which is what a reply uses): only the sender and that
+//    one person see it and only that person is notified. The person must be in recipient_role.
 export const create = asyncHandler(async (req, res) => {
-  const recipient = typeof req.body?.recipient === "string" ? req.body.recipient.trim() : "";
+  let recipient = typeof req.body?.recipient === "string" ? req.body.recipient.trim() : "";
   const recipient_role = typeof req.body?.recipient_role === "string" ? req.body.recipient_role.trim() : "";
   const subject = typeof req.body?.subject === "string" ? req.body.subject.trim() : "";
   const body = typeof req.body?.body === "string" ? req.body.body.trim() : "";
+  const rawPerson = req.body?.recipient_user_id;
+  const isPrivate = rawPerson !== undefined && rawPerson !== null && rawPerson !== "";
 
-  if (!recipient || !recipient_role || !subject || !body) {
+  if ((!isPrivate && !recipient) || !recipient_role || !subject || !body) {
     return res.status(400).json({ error: "recipient, recipient_role, subject, and body are required" });
   }
   if (!ALL_ROLES.includes(recipient_role)) {
@@ -96,11 +104,25 @@ export const create = asyncHandler(async (req, res) => {
     return res.status(400).json({ error: "Email fields exceed maximum allowed length." });
   }
 
+  let person = null;
+  if (isPrivate) {
+    if (!/^\d{1,15}$/.test(String(rawPerson))) {
+      return res.status(400).json({ error: "recipient_user_id must be a valid user id." });
+    }
+    person = await User.getById(String(rawPerson));
+    if (!person) return res.status(404).json({ error: "That person was not found." });
+    if (person.role !== recipient_role) {
+      return res.status(400).json({ error: "That person is not in the chosen department." });
+    }
+    recipient = person.email;
+  }
+
   const attachments = validateAndNormalizeAttachments(req.body?.attachments);
 
   const email = await Email.create({
     sender_id: req.user.id,
     recipient,
+    recipient_id: person ? person.id : null,
     recipient_role,
     subject,
     body,
@@ -108,8 +130,13 @@ export const create = asyncHandler(async (req, res) => {
     folder: "sent",
   });
 
-  // Everyone in the receiving department gets notified — except the sender
-  await notifyRole(recipient_role, "New email", subject, req.user.id);
+  if (person) {
+    // Only the one person is told. Nobody else in the department hears about it.
+    if (String(person.id) !== String(req.user.id)) await notifyUser(person.id, "New email", subject);
+  } else {
+    // Everyone in the receiving department gets notified — except the sender
+    await notifyRole(recipient_role, "New email", subject, req.user.id);
+  }
 
   res.status(201).json(email);
 });
@@ -143,7 +170,7 @@ export const downloadAttachment = asyncHandler(async (req, res) => {
 });
 
 export const markRead = asyncHandler(async (req, res) => {
-  const updated = await Email.markRead(req.params.id, req.user.role, req.user.role === ROLES.ADMIN);
+  const updated = await Email.markRead(req.params.id, req.user.id, req.user.role, req.user.role === ROLES.ADMIN);
   if (!updated) return res.status(404).json({ error: "Email not found" });
   res.json(updated);
 });

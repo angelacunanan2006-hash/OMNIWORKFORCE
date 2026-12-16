@@ -600,6 +600,16 @@ export const remove = asyncHandler(async (req, res) => {
     }
   }
 
-  await User.remove(target.id);
+  try {
+    await User.remove(target.id);
+  } catch (err) {
+    // The account already has history (notifications, messages, posts, payroll steps...), which is kept.
+    if (err?.code === "23503") {
+      return res.status(409).json({
+        error: "This account already has records (such as messages, notifications or posts), so it cannot be deleted.",
+      });
+    }
+    throw err;
+  }
   res.status(204).end();
 });

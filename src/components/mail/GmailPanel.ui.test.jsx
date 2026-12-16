@@ -100,6 +100,41 @@ describe("Department Email screen", () => {
     expect(props.onReplyEmail.mock.calls[0][0].id).toBe("1");
   });
 
+  it("replies privately to the person who wrote the message, so only the two of them see it", async () => {
+    const props = setup([inboxMail("1", { raw: { sender_id: 7, sender_role: ROLES.RECRUITERS_HR } })]);
+    await userEvent.click(screen.getByRole("button", { name: /Subject 1/ }));
+    await userEvent.click(await screen.findByRole("button", { name: "Reply privately to hr@omniworkforce.ph" }));
+    const email = props.onReplyEmail.mock.calls[0][0];
+    expect(email.replyUserId).toBe("7");
+    expect(email.replyRole).toBe(ROLES.RECRUITERS_HR);
+  });
+
+  it("knows the sender's department from the server, not from the look of the address", () => {
+    const mail = mapEmail(
+      { id: 5, sender_id: 12, sender_email: "maria.cruz@bpo.example", sender_role: ROLES.EMPLOYEE, recipient_role: ROLES.PAYROLL, subject: "S", body: "B", created_at: NOW },
+      "inbox"
+    );
+    expect(mail.replyRole).toBe(ROLES.EMPLOYEE);
+    expect(mail.replyUserId).toBe("12");
+  });
+
+  it("a message you sent to one person is shown as sent to them, and a reply from there goes to them again", () => {
+    const direct = mapEmail(
+      { id: 6, sender_id: 1, recipient: "hr@omniworkforce.ph", recipient_id: 7, recipient_role: ROLES.RECRUITERS_HR, subject: "S", body: "B", created_at: NOW },
+      "sent"
+    );
+    expect(direct.sender).toBe("To: hr@omniworkforce.ph");
+    expect(direct.direct).toBe(true);
+    expect(direct.replyUserId).toBe("7");
+    const department = mapEmail(
+      { id: 7, sender_id: 1, recipient: "hr@omniworkforce.ph", recipient_id: null, recipient_role: ROLES.RECRUITERS_HR, subject: "S", body: "B", created_at: NOW },
+      "sent"
+    );
+    expect(department.sender).toBe(`To: ${ROLES.RECRUITERS_HR}`);
+    expect(department.direct).toBe(false);
+    expect(department.replyUserId).toBe("");
+  });
+
   it("shows attachments with size and a Download button", async () => {
     const props = setup([
       inboxMail("1", {

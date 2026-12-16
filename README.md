@@ -106,6 +106,26 @@ Payroll, Agent/Employee) starts with one sample email that carries a small CSV. 
 in the list only on emails that really have a file; the **Attach files** button is inside **Compose
 Mail**. Set `SEED_DEMO_EMAILS=false` to turn the samples off.
 
+## Department email: who sees what
+
+An email is one of two kinds, and the compose window says which one in a note under the address:
+
+- **Department message** (default). Everyone in the chosen department sees it and gets the notification. Admin Office
+  can see department mail, as an oversight role. Other departments cannot.
+- **Private message.** Choose one person under **To person**, or use **Reply**, which always goes only to the person who
+  wrote the message. Only the sender and that person can see it, open its files, mark it read or delete it, and only that
+  person gets the notification. A colleague with the same job, the sender's own department and **Admin Office** see
+  nothing. The AI assistant's inbox tools follow the same rule. If the person's account is deleted, their private
+  messages are deleted with it; they never turn into department mail. (`recipient_id` on the `emails` table, schema
+  step 013; the rules are in `backend/models/Email.js`.)
+
+**Draft with AI.** The compose window has a **Draft with AI** box: the person says what they want to write (or leaves a
+rough draft to be improved), and the AI fills in a subject and message, which they read, change and send themselves
+(an **Undo** button brings their own text back). Nothing is sent by the AI. When it is a reply, the message being
+answered is passed along as data, never as instructions. The same time limits and fallback models as the AI chat apply,
+and the audit log records only that a draft was made, never its text (`POST /api/ai-agent/email-draft`,
+`backend/services/emailDraft.js`). It needs `GEMINI_API_KEY`; without one it answers that the AI is not set up.
+
 ## Security in short
 
 Details, owner checklist and an honest list of limits: [`docs/security.md`](docs/security.md).
@@ -169,21 +189,21 @@ docs/privacy.md     What personal data is held, retention, export and erase, bre
 
 ## Tests
 
-`npm test` runs two sets, 428 tests in all:
+`npm test` runs two sets, 461 tests in all:
 
-- **Server tests** (Node's test runner, 308 tests): unit tests plus end-to-end tests of the real Express
+- **Server tests** (Node's test runner, 321 tests): unit tests plus end-to-end tests of the real Express
   app over HTTP (sign-in, two-step login, lockout, session ending and server-side log-out, login timing, audit trail, rate limits, every
   role's BPO task list, payroll run steps, hiring approval, audit entries for the AI assistant,
-  announcement and email attachments, backup and restore, the AI assistant's approval step with a
+  announcement and email attachments, who can see, open, delete and be notified about a private or department email, the AI email draft with a scripted model, backup and restore, the AI assistant's approval step with a
   scripted stand-in model, a stuck or slow Gemini model, saved AI chat history and attached files (including a file that tries
   to give the assistant orders), password-reset email, list limits, personal-data export and erase,
   retention, request logging). One test checks that
   **every API route** rejects a request with no sign-in, another sends odd ids, huge numbers, hidden
   characters and over-long text to **every route** as Admin and Employee and checks that none crashes with a 500, and another checks the role table above
   against the real server for every role.
-- **Screen tests** (Vitest + Testing Library, 120 tests): staying signed in after a refresh, the menu for each role, Main Board posting and
-  file rules, My Tasks and Team Tasks (for every role), Department Email (compose, attachments,
-  reading, starring), and the sign-in screen (human check, two-step code, recovery code, first-run
+- **Screen tests** (Vitest + Testing Library, 140 tests): staying signed in after a refresh, the menu for each role, Main Board posting and
+  file rules, My Tasks and Team Tasks (for every role), Department Email (compose, the person choice and privacy note, Draft with AI, attachments,
+  private replies, reading, starring), the day and night sign-in picture and how it reacts to the form, and the sign-in screen (human check, two-step code, recovery code, first-run
   password, and that demo accounts never appear in a production build), the AI approval card, the AI
   History panel and file attachments, the chat list on the full AI page, the three-lines menu button
   and the account box, the role-specific welcome cards, the

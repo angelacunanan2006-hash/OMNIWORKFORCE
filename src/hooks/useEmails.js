@@ -23,6 +23,8 @@ export default function useEmails(token, authHeader, socket, role, showToast) {
   const [inbox, setInbox] = useState([]);
   const [sent, setSent] = useState([]);
   const [starredIds, setStarredIds] = useState(() => readStarredIds(role));
+  // The people a message can be sent to privately (id, email, role); never includes the person themselves.
+  const [people, setPeople] = useState([]);
 
   useEffect(() => {
     setStarredIds(readStarredIds(role));
@@ -50,6 +52,23 @@ export default function useEmails(token, authHeader, socket, role, showToast) {
       load("sent").catch(() => showToast("Could not load sent mail."));
     }
   }, [token, emailFolder, load]);
+
+  useEffect(() => {
+    if (!token) {
+      setPeople([]);
+      return undefined;
+    }
+    let active = true;
+    fetch(`${API_BASE}/conversations/colleagues`, { headers: { ...authHeader } })
+      .then((res) => (res.ok ? res.json() : []))
+      .then((rows) => {
+        if (active) setPeople(Array.isArray(rows) ? rows : []);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [token, authHeader]);
 
   useEffect(() => {
     if (!socket) return;
@@ -86,7 +105,8 @@ export default function useEmails(token, authHeader, socket, role, showToast) {
     }
   };
 
-  const sendEmail = async ({ recipientRole, subject, body, attachments = [] }) => {
+  // recipientUserId set = a private message to that one person (what a reply uses); otherwise a department message.
+  const sendEmail = async ({ recipientRole, recipientUserId = "", recipientLabel = "", subject, body, attachments = [] }) => {
     if (!recipientRole || !subject || !body) {
       showToast("Choose a department and fill in the subject and message.");
       return false;
@@ -106,6 +126,7 @@ export default function useEmails(token, authHeader, socket, role, showToast) {
         body: JSON.stringify({
           recipient: `${roleToEmailHandle(recipientRole)}@omniworkforce.ph`,
           recipient_role: recipientRole,
+          ...(recipientUserId ? { recipient_user_id: String(recipientUserId) } : {}),
           subject,
           body,
           attachments: payloadAttachments,
@@ -120,15 +141,43 @@ export default function useEmails(token, authHeader, socket, role, showToast) {
         payloadAttachments.length > 0
           ? ` with ${payloadAttachments.length} attachment${payloadAttachments.length === 1 ? "" : "s"}`
           : "";
-      showToast(`Email sent to ${recipientRole}${attSuffix}.`);
+      showToast(
+        recipientUserId
+          ? `Private email sent to ${recipientLabel || "that person"}${attSuffix}.`
+          : `Email sent to ${recipientRole}${attSuffix}.`
+      );
       load("sent").catch(() => {});
-      if (recipientRole === role) load("inbox").catch(() => {});
+      if (!recipientUserId && recipientRole === role) load("inbox").catch(() => {});
       return true;
     } catch {
       showToast("Could not reach the server.");
       return false;
     }
   };
+
+  // Asks the AI to write a subject and message for the compose window. Nothing is sent; the person reads it,
+  // edits it and presses Send themselves. Returns { subject, body } or null (a message was shown).
+  const draftWithAi = useCallback(
+    async (payload) => {
+      try {
+        const res = await fetch(`${API_BASE}/ai-agent/email-draft`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", ...authHeader },
+          body: JSON.stringify(payload),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          showToast(data.error || "The AI could not write a draft right now.");
+          return null;
+        }
+        return { subject: String(data.subject || ""), body: String(data.body || "") };
+      } catch {
+        showToast("Could not reach the server.");
+        return null;
+      }
+    },
+    [authHeader, showToast]
+  );
 
   const downloadAttachment = useCallback(
     async (emailId, attachment) => {
@@ -199,12 +248,14 @@ export default function useEmails(token, authHeader, socket, role, showToast) {
     emailFolder,
     setEmailFolder,
     emails,
+    people,
     inboxUnreadCount: inbox.filter((email) => email.unread).length,
     starredCount: starredIds.length,
     emailHandleDisplay: role ? `${roleToEmailHandle(role)}@omniworkforce.ph` : "",
     openEmail,
     toggleStar,
     sendEmail,
+    draftWithAi,
     downloadAttachment,
     fetchAttachmentBlobUrl,
   };

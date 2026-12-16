@@ -27,6 +27,17 @@ export function answerFor(body) {
   const parts = Array.isArray(lastUser.parts) ? lastUser.parts : [];
 
   const question = parts.find((part) => typeof part.text === "string" && !part.text.startsWith("[The signed-in person attached"));
+
+  // "Draft with AI" in the email window asks for JSON with a subject and a message.
+  const note = String(question?.text || "").match(/What the person wants to say: ([^\n]*)/);
+  if (note) {
+    const current = String(question.text).match(/The person's current draft:\n<<<DATA\nSubject: ([^\n]*)/);
+    return JSON.stringify({
+      subject: (current && current[1].trim()) || "Stand-in subject",
+      body: `Hi,\n\nStand-in draft. You asked: "${clip(note[1], 80)}".\n\nRegards,`,
+    });
+  }
+
   const lines = [`Stand-in answer. You asked: "${clip(question?.text, 90)}".`];
 
   for (const part of parts) {

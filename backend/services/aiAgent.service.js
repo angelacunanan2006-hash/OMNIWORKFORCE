@@ -334,6 +334,23 @@ async function generateWithRetry(ai, params, maxRetries = 2, deadline) {
   throw lastError;
 }
 
+/**
+ * One plain question to the model, with no tools: used for small helpers such as drafting an email. It has the
+ * same fallback models and time limits as the chat, so a slow model never runs into Vercel's 60-second kill.
+ */
+export async function askModelOnce({ systemInstruction, prompt, json = false, temperature = 0.4 }) {
+  const ai = getGeminiClient();
+  const response = await generateWithRetry(ai, {
+    contents: [{ role: "user", parts: [{ text: prompt }] }],
+    config: {
+      systemInstruction,
+      temperature,
+      ...(json ? { responseMimeType: "application/json" } : {}),
+    },
+  });
+  return String(response?.text || "");
+}
+
 function getAllowedDeclarations(role) {
   const allowedNavKeys = Object.keys(getAllowedNavDestinations(role));
 
@@ -1094,8 +1111,8 @@ async function runTool(name, args = {}, user) {
         db.query(
           `SELECT COUNT(*)::int AS total,
                   COUNT(*) FILTER (WHERE is_read = false)::int AS unread
-           FROM emails WHERE recipient_role = $1`,
-          [user.role]
+           FROM emails WHERE (recipient_id = $2 OR (recipient_id IS NULL AND recipient_role = $1))`,
+          [user.role, user.id]
         ),
         db.query(
           `SELECT COUNT(*)::int AS total,
@@ -2094,10 +2111,10 @@ async function runTool(name, args = {}, user) {
                 u.email AS sender_email, u.role AS sender_role
          FROM emails e
          LEFT JOIN users u ON u.id = e.sender_id
-         WHERE e.recipient_role = $1
+         WHERE (e.recipient_id = $3 OR (e.recipient_id IS NULL AND e.recipient_role = $1))
          ORDER BY e.created_at DESC
          LIMIT $2`,
-        [user.role, limit]
+        [user.role, limit, user.id]
       );
       return {
         label: "Checked department inbox",
@@ -2486,9 +2503,10 @@ async function runTool(name, args = {}, user) {
                 u.email AS sender_email, u.role AS sender_role
          FROM emails e
          LEFT JOIN users u ON u.id = e.sender_id
+         WHERE (e.recipient_id IS NULL OR e.recipient_id = $2 OR e.sender_id = $2)
          ORDER BY e.created_at DESC
          LIMIT $1`,
-        [limit]
+        [limit, user.id]
       );
       return {
         label: "Audited all department emails",

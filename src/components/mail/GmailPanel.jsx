@@ -361,7 +361,11 @@ export default function GmailPanel({
                       <polyline points="9 17 4 12 9 7" />
                       <path d="M20 18v-2a4 4 0 0 0-4-4H4" />
                     </Icon>
-                    <span>Reply to {selectedEmail.replyRole || "Department"}</span>
+                    <span>
+                      {selectedEmail.replyUserId
+                        ? `Reply privately to ${selectedEmail.replyName || "sender"}`
+                        : `Reply to ${selectedEmail.replyRole || "Department"}`}
+                    </span>
                   </motion.button>
                 </div>
               </motion.article>

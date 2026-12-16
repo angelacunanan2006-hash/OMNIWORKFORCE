@@ -72,6 +72,11 @@ export default function OmniWorkforceApp() {
 	const [composeOpen, setComposeOpen] = useState(false);
 	const [securityOpen, setSecurityOpen] = useState(false);
 	const [composeRecipientRole, setComposeRecipientRole] = useState("");
+	// One person (private message / reply); empty means the whole department.
+	const [composeRecipientUserId, setComposeRecipientUserId] = useState("");
+	const [composeRecipientUserLabel, setComposeRecipientUserLabel] = useState("");
+	// The message being answered, so "Draft with AI" can write a fitting reply (null for a new email).
+	const [composeReplyContext, setComposeReplyContext] = useState(null);
 	const [composeSubject, setComposeSubject] = useState("");
 	const [composeBody, setComposeBody] = useState("");
 	const [composeAttachments, setComposeAttachments] = useState([]);
@@ -121,6 +126,8 @@ export default function OmniWorkforceApp() {
 		try {
 			const sent = await emails.sendEmail({
 				recipientRole: composeRecipientRole,
+				recipientUserId: composeRecipientUserId,
+				recipientLabel: composeRecipientUserLabel,
 				subject: composeSubject.trim(),
 				body: composeBody.trim(),
 				attachments: composeAttachments,
@@ -128,6 +135,9 @@ export default function OmniWorkforceApp() {
 			if (!sent) return;
 			setComposeOpen(false);
 			setComposeRecipientRole("");
+			setComposeRecipientUserId("");
+			setComposeRecipientUserLabel("");
+			setComposeReplyContext(null);
 			setComposeSubject("");
 			setComposeBody("");
 			setComposeAttachments([]);
@@ -408,11 +418,22 @@ export default function OmniWorkforceApp() {
 														downloadAttachment={emails.downloadAttachment}
 														fetchAttachmentBlobUrl={emails.fetchAttachmentBlobUrl}
 														openComposeModal={() => {
+															setComposeRecipientUserId("");
+															setComposeRecipientUserLabel("");
+															setComposeReplyContext(null);
 															setComposeAttachments([]);
 															setComposeOpen(true);
 														}}
 														onReplyEmail={(email) => {
+															// A reply goes only to the person who wrote the message, so only the two of them see it.
 															setComposeRecipientRole(email.replyRole || "");
+															setComposeRecipientUserId(email.replyUserId || "");
+															setComposeRecipientUserLabel(email.replyName || "");
+															setComposeReplyContext(
+																email.folder === "sent"
+																	? null
+																	: { from: email.senderEmail || email.sender, subject: email.subject, body: email.body }
+															);
 															setComposeSubject(
 																email.subject?.toLowerCase().startsWith("re:")
 																	? email.subject
@@ -478,6 +499,15 @@ export default function OmniWorkforceApp() {
 						roles={ALL_ROLES}
 						recipientRole={composeRecipientRole}
 						setRecipientRole={setComposeRecipientRole}
+						onDraftWithAi={emails.draftWithAi}
+						replyContext={composeReplyContext}
+						people={emails.people}
+						recipientUserId={composeRecipientUserId}
+						recipientUserLabel={composeRecipientUserLabel}
+						setRecipientUserId={(id) => {
+							setComposeRecipientUserId(id);
+							if (!id) setComposeRecipientUserLabel("");
+						}}
 						subject={composeSubject}
 						setSubject={setComposeSubject}
 						body={composeBody}

@@ -211,6 +211,12 @@ CREATE TABLE IF NOT EXISTS emails (
   created_at     TIMESTAMPTZ DEFAULT now()
 );
 
+-- A message to one person (and a reply, which goes only to whoever wrote the message). Only the sender and
+-- that person can see it. A row with no recipient_id is a department message: everyone in recipient_role sees it.
+-- If the person's account is deleted, their private messages go with it (they never turn into department mail).
+ALTER TABLE emails ADD COLUMN IF NOT EXISTS recipient_id BIGINT REFERENCES users(id) ON DELETE CASCADE;
+CREATE INDEX IF NOT EXISTS idx_emails_recipient_id ON emails (recipient_id) WHERE recipient_id IS NOT NULL;
+
 CREATE TABLE IF NOT EXISTS notifications (
   id          BIGSERIAL PRIMARY KEY,
   user_id     BIGINT REFERENCES users(id),

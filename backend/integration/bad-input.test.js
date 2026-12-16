@@ -93,8 +93,11 @@ test("odd input to every route never causes a server error or leaks internals", 
     const text = await res.text();
     let problem = null;
     if (res.status >= 500) {
-      // Password reset by email says 503 when no mail server is set up: an honest, planned answer.
-      const planned = res.status === 503 && /mail-not-configured/.test(text);
+      // Password reset by email says 503 when no mail server is set up, and the AI email helper says 503 when no
+      // Gemini key is set: honest, planned answers (the fuzz run has no key).
+      const planned =
+        res.status === 503 &&
+        (/mail-not-configured/.test(text) || (/\/api\/ai-agent\/email-draft$/.test(url) && /AI service credentials/.test(text)));
       if (!planned) problem = `status ${res.status}: ${text.slice(0, 120)}`;
     } else if (LEAKS.test(text)) {
       problem = `leaked internals: ${text.slice(0, 160)}`;

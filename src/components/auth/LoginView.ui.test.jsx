@@ -103,6 +103,22 @@ describe("Sign-in screen", () => {
     expect(box.getAttribute("type")).toBe("password");
   });
 
+  it("lights up the city picture as the e-mail, the password and the human check are filled in", async () => {
+    mockFetch(() => ({ setupRequired: false }));
+    const LoginView = await loadLoginView();
+    renderLogin(LoginView);
+    const picture = () => document.querySelector(".login-art-panel");
+    await screen.findByRole("heading", { name: "Log In to OmniWorkforce" });
+    expect(picture().getAttribute("data-lights")).toBe("0");
+
+    await userEvent.type(screen.getByLabelText(/e-?mail/i), "someone@example.com");
+    expect(picture().getAttribute("data-lights")).toBe("1");
+    await userEvent.type(document.querySelector("#loginPass"), "a long password");
+    expect(picture().getAttribute("data-lights")).toBe("2");
+    await userEvent.click(screen.getByRole("button", { name: "Pass the human check" }));
+    expect(picture().getAttribute("data-lights")).toBe("3");
+  });
+
   it("tells the person when the sign-in failed", async () => {
     mockFetch(() => ({ setupRequired: false }));
     const LoginView = await loadLoginView();

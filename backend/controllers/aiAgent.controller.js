@@ -5,6 +5,7 @@ import { settleApproval } from "../services/aiApproval.js";
 import { DEFAULT_FILE_QUESTION, describeAttachments, prepareAiAttachments } from "../services/aiAttachments.js";
 import { deleteAllConversations, deleteConversation, getConversation, listConversations, saveTurn } from "../services/aiConversations.js";
 import { recordAudit } from "../services/audit.js";
+import { draftEmail, readDraftRequest } from "../services/emailDraft.js";
 import { ROLES } from "../constants/roles.js";
 
 const ROLE_CAPABILITIES = {
@@ -122,6 +123,25 @@ async function rememberTurn(req, request, result) {
     return null;
   }
 }
+
+// Drafts an email for the compose window. Nothing is sent and nothing is saved: the person reads the draft,
+// changes it and sends it themselves. Only the size of the request goes in the audit log, never the text.
+export const draftEmailText = asyncHandler(async (req, res) => {
+  const request = readDraftRequest(req.body);
+  if (request.error) return res.status(400).json({ error: request.error });
+  try {
+    const draft = await draftEmail(request.value, req.user.role);
+    await recordAudit(req, {
+      action: "ai_agent.email_draft",
+      details: { via: "ai_assistant", hadDraft: Boolean(request.value.subject || request.value.body), isReply: Boolean(request.value.replyTo) },
+    });
+    res.json(draft);
+  } catch (err) {
+    console.error("AI email draft error:", err?.message || err);
+    const { status, friendly } = mapAgentError(err);
+    res.status(status).json({ error: err?.unusableDraft ? err.message : friendly });
+  }
+});
 
 export const chat = asyncHandler(async (req, res) => {
   const request = readChatRequest(req.body);

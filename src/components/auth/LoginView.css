@@ -66,8 +66,7 @@
 .login-form-center {
   width: 100%;
   max-width: 372px;
-  /* Auto margins on both axes keep the form centred even when the footer is hidden
-     (two-step and set-up screens), instead of dropping it to the bottom. */
+  /* Auto margins on both axes keep the form (and the link under it) centred on every screen. */
   margin: auto;
   padding: 8px 0;
 }
@@ -592,12 +591,15 @@
   font-weight: 600;
 }
 
+/* "Forgot password?" sits right under the Log In button, inside the form column. */
 .login-panel-footer {
   display: flex;
   align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
   gap: 8px;
-  font-size: 0.8rem;
-  flex-shrink: 0;
+  margin-top: 16px;
+  font-size: 0.85rem;
 }
 
 .login-footer-link {
@@ -632,7 +634,48 @@
   background: #0a1330;
 }
 
-/* The lit windows of the skyline picture blink slowly; a person who asked their device for less motion sees them still. */
+/* The picture has a night and a day look (both always drawn, one shown) and reacts to the sign-in:
+   data-scene = which look, data-lights = how many sign-in steps are filled in (0 to 3), data-alert-phase =
+   a wrong answer just arrived. A person who asked their device for less motion gets it without movement. */
+.login-art-panel {
+  --px: 0;
+  --py: 0;
+}
+
+.login-scene {
+  transition: opacity 0.9s ease;
+}
+
+.login-art-panel[data-scene="night"] .login-scene-day,
+.login-art-panel[data-scene="day"] .login-scene-night {
+  pointer-events: none;
+}
+
+.login-art-panel[data-scene="night"] .login-scene-day {
+  opacity: 0;
+}
+
+.login-scene-night {
+  --on: 0.85;
+}
+
+.login-scene-day {
+  --on: 0.6;
+}
+
+/* Each layer of towers drifts a little with the mouse, the near ones the most. */
+.login-layer {
+  transform: translate(calc(var(--px, 0) * var(--k, 0) * 1px), calc(var(--py, 0) * var(--k, 0) * 0.4px));
+  transition: transform 0.35s ease-out;
+}
+
+.layer-sky { --k: -4; }
+.layer-cloud { --k: -9; }
+.layer-d0 { --k: -8; }
+.layer-d1 { --k: -16; }
+.layer-d2 { --k: -26; }
+
+/* Lit windows blink slowly. */
 .login-window {
   opacity: 0.85;
   animation: loginWindowGlow 6s ease-in-out infinite;
@@ -648,9 +691,160 @@
   50% { opacity: 0.35; }
 }
 
+.login-scene-day .login-window {
+  opacity: 0.6;
+  animation-name: loginGlint;
+  animation-duration: 7s;
+}
+
+@keyframes loginGlint {
+  0%, 100% { opacity: 0.6; }
+  50% { opacity: 0.25; }
+}
+
+.login-art-panel[data-scene="day"] .login-scene-night .login-window,
+.login-art-panel[data-scene="night"] .login-scene-day .login-window {
+  animation-play-state: paused;
+}
+
+/* More windows light up as the e-mail, the password and the human check are filled in. */
+.login-art-panel .login-window.is-extra {
+  opacity: 0;
+  animation: none;
+  transition: opacity 0.6s ease;
+}
+
+.login-art-panel[data-lights="1"] .login-window.tier-1,
+.login-art-panel[data-lights="2"] .login-window:is(.tier-1, .tier-2),
+.login-art-panel[data-lights="3"] .login-window.is-extra {
+  opacity: var(--on, 0.85);
+}
+
+/* Pointing at a tower makes its windows shine. */
+.login-tower:hover .login-window:not(.is-extra) {
+  opacity: 1;
+  animation-play-state: paused;
+}
+
+.login-tower:hover .login-tower-edge {
+  fill-opacity: 0.8;
+}
+
+/* The sun or the moon glows brighter when everything is filled in and the person can log in. */
+.login-celestial-glow {
+  opacity: 0.8;
+  transform-box: fill-box;
+  transform-origin: center;
+  transition: transform 0.8s ease, opacity 0.8s ease;
+}
+
+.login-art-panel[data-lights="3"] .login-celestial-glow {
+  opacity: 1;
+  transform: scale(1.3);
+}
+
+.login-star {
+  animation: loginTwinkle 4s ease-in-out infinite;
+}
+
+.login-star:nth-child(odd) {
+  animation-delay: -2s;
+}
+
+@keyframes loginTwinkle {
+  0%, 100% { fill-opacity: 0.75; }
+  50% { fill-opacity: 0.25; }
+}
+
+.login-cloud.drift-a {
+  animation: loginDriftA 60s ease-in-out infinite alternate;
+}
+
+.login-cloud.drift-b {
+  animation: loginDriftB 75s ease-in-out infinite alternate;
+}
+
+@keyframes loginDriftA {
+  from { transform: translateX(0); }
+  to { transform: translateX(46px); }
+}
+
+@keyframes loginDriftB {
+  from { transform: translateX(0); }
+  to { transform: translateX(-38px); }
+}
+
+/* A wrong password: the city shakes and flashes red for a moment. Two copies of each animation are used
+   (a and b) so that every wrong answer plays it again. */
+.login-alert-flash {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.login-art-panel[data-alert-phase="a"] .login-shake { animation: loginShakeA 0.5s ease-in-out; }
+.login-art-panel[data-alert-phase="b"] .login-shake { animation: loginShakeB 0.5s ease-in-out; }
+.login-art-panel[data-alert-phase="a"] .login-alert-flash { animation: loginFlashA 0.9s ease-out; }
+.login-art-panel[data-alert-phase="b"] .login-alert-flash { animation: loginFlashB 0.9s ease-out; }
+
+@keyframes loginShakeA { 0%, 100% { transform: translateX(0); } 20% { transform: translateX(-9px); } 40% { transform: translateX(8px); } 60% { transform: translateX(-5px); } 80% { transform: translateX(3px); } }
+@keyframes loginShakeB { 0%, 100% { transform: translateX(0); } 20% { transform: translateX(-9px); } 40% { transform: translateX(8px); } 60% { transform: translateX(-5px); } 80% { transform: translateX(3px); } }
+@keyframes loginFlashA { 0% { opacity: 0; } 18% { opacity: 0.32; } 100% { opacity: 0; } }
+@keyframes loginFlashB { 0% { opacity: 0; } 18% { opacity: 0.32; } 100% { opacity: 0; } }
+
+/* The button that switches between the day and the night look. */
+.login-scene-btn {
+  position: absolute;
+  top: 18px;
+  right: 18px;
+  z-index: 2;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 8px 14px 8px 11px;
+  border: 1px solid rgba(255, 255, 255, 0.4);
+  border-radius: 999px;
+  background: rgba(8, 17, 44, 0.55);
+  color: #ffffff;
+  font: inherit;
+  font-size: 0.78rem;
+  font-weight: 600;
+  cursor: pointer;
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+  transition: background 0.2s ease, transform 0.15s ease;
+}
+
+.login-scene-btn:hover {
+  background: rgba(8, 17, 44, 0.75);
+}
+
+.login-scene-btn:active {
+  transform: scale(0.97);
+}
+
+.login-scene-btn:focus-visible {
+  outline: 2px solid #ffffff;
+  outline-offset: 2px;
+}
+
 @media (prefers-reduced-motion: reduce) {
-  .login-window {
-    animation: none;
+  .login-window,
+  .login-star,
+  .login-cloud,
+  .login-shake,
+  .login-alert-flash {
+    animation: none !important;
+  }
+
+  .login-layer,
+  .login-scene,
+  .login-celestial-glow,
+  .login-art-panel .login-window.is-extra {
+    transition: none;
+  }
+
+  .login-layer {
+    transform: none;
   }
 }
 

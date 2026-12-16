@@ -21,6 +21,43 @@ test.describe("sign-in page", () => {
     expect(problems).toEqual([]);
   });
 
+  test("\"Forgot password?\" sits right under the Log In button, not at the bottom of the card", async ({ page }) => {
+    await page.goto("/");
+    const button = page.locator(".login-submit-btn");
+    const link = page.getByRole("button", { name: "Forgot password?" });
+    await expect(button).toBeVisible();
+    await expect(link).toBeVisible();
+    const b = await button.boundingBox();
+    const l = await link.boundingBox();
+    const gap = l.y - (b.y + b.height);
+    // Below the button, and close to it (a small gap, not a screen-high one).
+    expect(gap).toBeGreaterThanOrEqual(0);
+    expect(gap).toBeLessThan(48);
+    // Centred under the button.
+    expect(Math.abs(l.x + l.width / 2 - (b.x + b.width / 2))).toBeLessThan(24);
+    await expectNoHorizontalOverflow(page, "the sign-in page");
+  });
+
+  test("the city picture has a day and a night look and reacts to the sign-in", async ({ page }) => {
+    test.skip((page.viewportSize()?.width ?? 0) < 900, "the picture is hidden on phone-sized screens");
+    await page.addInitScript(() => window.sessionStorage.setItem("owf_scene", "night"));
+    await page.goto("/");
+    const picture = page.locator(".login-art-panel");
+    await expect(picture).toBeVisible();
+    await expect(picture).toHaveAttribute("data-scene", "night");
+
+    await page.getByRole("button", { name: "Switch to day view" }).click();
+    await expect(picture).toHaveAttribute("data-scene", "day");
+    await expect(page.getByRole("button", { name: "Switch to night view" })).toBeVisible();
+
+    await expect(picture).toHaveAttribute("data-lights", "0");
+    await page.locator("#emailInput").fill("someone@example.com");
+    await expect(picture).toHaveAttribute("data-lights", "1");
+    await page.locator("#loginPass").fill("a long password");
+    await expect(picture).toHaveAttribute("data-lights", "2");
+    await expectNoHorizontalOverflow(page, "the sign-in page");
+  });
+
   test("the demo accounts are not written into the production page", async ({ page }) => {
     await page.goto("/");
     await expect(page.locator("#emailInput")).toBeVisible();
@@ -160,6 +197,68 @@ test.describe("signed in", () => {
     expect(problems).toEqual([]);
     expect(payrollProblems).toEqual([]);
     await payrollContext.close();
+  });
+
+  test("Payroll answers HR privately with the AI's help: only those two see the reply", async ({ browser, page }, testInfo) => {
+    const problems = watchForPageErrors(page);
+    const subject = `Private reply ${testInfo.project.name} ${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+    const replySubject = `Re: ${subject}`;
+    const newVisitor = async (who) => {
+      const context = await browser.newContext({ ...testInfo.project.use, baseURL: testInfo.project.use.baseURL });
+      const visitor = await context.newPage();
+      const found = watchForPageErrors(visitor);
+      await signInAndWait(visitor, who);
+      await openScreen(visitor, "Department Email");
+      await expect(visitor.locator(".gmail-container")).toBeVisible();
+      return { context, visitor, found };
+    };
+
+    // HR writes to the whole Payroll department.
+    await signInAndWait(page, "hr");
+    await openScreen(page, "Department Email");
+    await page.getByRole("button", { name: "Compose Mail" }).click();
+    await page.locator("select").first().selectOption({ label: "Payroll Officers" });
+    await expect(page.getByRole("note")).toContainText("Everyone in Payroll Officers");
+    await page.getByPlaceholder("Enter message subject").fill(subject);
+    await page.getByPlaceholder("Write your department email").fill("Please confirm the cut-off date.");
+    await page.getByRole("button", { name: "Send Message" }).click();
+    await expect(page.locator(".compose-footer")).toHaveCount(0);
+
+    // Payroll replies. The reply goes only to HR's person, and the AI writes the draft.
+    const payroll = await newVisitor("payroll");
+    await payroll.visitor.locator(".gmail-row-open", { hasText: subject }).click();
+    await payroll.visitor.getByRole("button", { name: "Reply privately to hr@omniworkforce.ph" }).click();
+    const compose = payroll.visitor.getByRole("dialog", { name: "New Department Message" });
+    await expect(compose.getByLabel("To Department")).toHaveValue("Recruiters & HR");
+    await expect(compose.getByRole("note")).toContainText("Private: only you and hr@omniworkforce.ph");
+    await compose.getByRole("button", { name: "Draft with AI" }).click();
+    await compose.getByLabel("What do you want to say?").fill("say thanks, the cut-off is the 15th");
+    await compose.getByRole("button", { name: "Write my email" }).click();
+    await expect(compose.getByLabel("Message")).toHaveValue(/Stand-in draft/);
+    await expect(compose.getByLabel("Subject")).toHaveValue(replySubject);
+    await expect(compose.getByRole("button", { name: "Undo" })).toBeVisible();
+    await expectNoHorizontalOverflow(payroll.visitor, "the compose window with the AI helper open");
+    await compose.getByRole("button", { name: "Send Message" }).click();
+    await expect(payroll.visitor.locator(".compose-footer")).toHaveCount(0);
+
+    // HR gets the reply (and the notification arrives by itself).
+    await openScreen(page, "Department Email");
+    await expect(page.locator(".gmail-row-open", { hasText: replySubject })).toBeVisible();
+
+    // Someone from another department, and Admin Office, do not see the reply (Admin still sees the department mail).
+    const employee = await newVisitor("employee");
+    await expect(employee.visitor.locator(".gmail-row-open").first()).toBeVisible(); // the inbox has loaded
+    await expect(employee.visitor.locator(".gmail-row-open", { hasText: subject })).toHaveCount(0);
+    await expect(employee.visitor.locator(".gmail-row-open", { hasText: replySubject })).toHaveCount(0);
+    const admin = await newVisitor("admin");
+    await expect(admin.visitor.locator(".gmail-row-open", { hasText: subject }).first()).toBeVisible();
+    await expect(admin.visitor.locator(".gmail-row-open", { hasText: replySubject })).toHaveCount(0);
+
+    expect(problems).toEqual([]);
+    for (const who of [payroll, employee, admin]) {
+      expect(who.found).toEqual([]);
+      await who.context.close();
+    }
   });
 
   test("Payroll reviews a run and is told only Admin Office can approve it; Admin approves", async ({ browser, page }, testInfo) => {

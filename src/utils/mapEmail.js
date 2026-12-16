@@ -44,13 +44,24 @@ export function mapEmail(email, folder) {
         }))
     : [];
 
+  // A private message (a message to one person, or a reply) has a recipient_id; a department message does not.
+  const direct = email.recipient_id !== null && email.recipient_id !== undefined;
+  const senderId = email.sender_id !== null && email.sender_id !== undefined ? String(email.sender_id) : "";
+  const senderRole = email.sender_role || inferRoleFromEmail(email.sender_email);
+
   return {
     id: String(email.id),
     folder,
-    sender: sent ? `To: ${email.recipient_role}` : email.sender_email || "Unknown sender",
+    sender: sent ? `To: ${direct ? email.recipient : email.recipient_role}` : email.sender_email || "Unknown sender",
     senderEmail: email.sender_email || "",
+    senderId,
     recipientRole: email.recipient_role || "",
-    replyRole: sent ? email.recipient_role || "" : inferRoleFromEmail(email.sender_email),
+    direct,
+    // Who a reply goes to: the person who wrote the message (only the two of them then see it). For a message
+    // you sent, the same person (or the same department if it was a department message).
+    replyRole: sent ? email.recipient_role || "" : senderRole,
+    replyUserId: sent ? (direct ? String(email.recipient_id) : "") : senderId,
+    replyName: sent ? (direct ? email.recipient : email.recipient_role || "") : email.sender_email || "",
     subject: email.subject || "(No subject)",
     body,
     attachments,

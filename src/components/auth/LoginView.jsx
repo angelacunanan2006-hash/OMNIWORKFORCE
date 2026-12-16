@@ -5,7 +5,7 @@ import PasswordRecoveryView from "./PasswordRecoveryView";
 import TurnstileWidget from "./TurnstileWidget";
 import MfaChallengeForm from "./MfaChallengeForm";
 import MfaSetupFlow from "../security/MfaSetupFlow";
-import LoginSkyline from "./LoginSkyline";
+import LoginSkyline, { lightLevel } from "./LoginSkyline";
 import { EASE_OUT, SPRING_SNAPPY, staggerContainer, staggerItem } from "../shared/MotionPrimitives";
 
 // Demo quick-fill accounts exist ONLY in development builds, or when a build
@@ -439,39 +439,39 @@ export default function LoginView({
               </AnimatePresence>
             </form>
             )}
-          </motion.div>
 
-          {!mfaChallenge && !setupSession && (
-          <motion.footer
-            className="login-panel-footer"
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            transition={{ duration: 0.3, delay: 0.22, ease: EASE_OUT }}
-          >
-            <button
-              className="login-footer-link"
-              onClick={() => setShowRecovery(true)}
-              type="button"
+            {!mfaChallenge && !setupSession && (
+            <motion.footer
+              className="login-panel-footer"
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              transition={{ duration: 0.3, delay: 0.22, ease: EASE_OUT }}
             >
-              Forgot password?
-            </button>
-            {SHOW_DEMO_ACCOUNTS && (
-              <>
-                <span className="login-footer-sep">·</span>
-                <button
-                  className="login-footer-link muted"
-                  onClick={() => setShowDemoAccounts((open) => !open)}
-                  type="button"
-                >
-                  {showDemoAccounts ? "Hide emails" : "View saved emails"}
-                </button>
-              </>
+              <button
+                className="login-footer-link"
+                onClick={() => setShowRecovery(true)}
+                type="button"
+              >
+                Forgot password?
+              </button>
+              {SHOW_DEMO_ACCOUNTS && (
+                <>
+                  <span className="login-footer-sep">·</span>
+                  <button
+                    className="login-footer-link muted"
+                    onClick={() => setShowDemoAccounts((open) => !open)}
+                    type="button"
+                  >
+                    {showDemoAccounts ? "Hide emails" : "View saved emails"}
+                  </button>
+                </>
+              )}
+            </motion.footer>
             )}
-          </motion.footer>
-          )}
+          </motion.div>
         </section>
 
-        <LoginSkyline />
+        <LoginSkyline lights={lightLevel({ email, password, captchaToken })} alertText={loginError} />
       </div>
     </div>
   );
