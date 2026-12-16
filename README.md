@@ -169,18 +169,19 @@ docs/privacy.md     What personal data is held, retention, export and erase, bre
 
 ## Tests
 
-`npm test` runs two sets, 421 tests in all:
+`npm test` runs two sets, 428 tests in all:
 
-- **Server tests** (Node's test runner, 306 tests): unit tests plus end-to-end tests of the real Express
+- **Server tests** (Node's test runner, 308 tests): unit tests plus end-to-end tests of the real Express
   app over HTTP (sign-in, two-step login, lockout, session ending and server-side log-out, login timing, audit trail, rate limits, every
   role's BPO task list, payroll run steps, hiring approval, audit entries for the AI assistant,
   announcement and email attachments, backup and restore, the AI assistant's approval step with a
   scripted stand-in model, a stuck or slow Gemini model, saved AI chat history and attached files (including a file that tries
   to give the assistant orders), password-reset email, list limits, personal-data export and erase,
   retention, request logging). One test checks that
-  **every API route** rejects a request with no sign-in, and another checks the role table above
+  **every API route** rejects a request with no sign-in, another sends odd ids, huge numbers, hidden
+  characters and over-long text to **every route** as Admin and Employee and checks that none crashes with a 500, and another checks the role table above
   against the real server for every role.
-- **Screen tests** (Vitest + Testing Library, 115 tests): staying signed in after a refresh, the menu for each role, Main Board posting and
+- **Screen tests** (Vitest + Testing Library, 120 tests): staying signed in after a refresh, the menu for each role, Main Board posting and
   file rules, My Tasks and Team Tasks (for every role), Department Email (compose, attachments,
   reading, starring), and the sign-in screen (human check, two-step code, recovery code, first-run
   password, and that demo accounts never appear in a production build), the AI approval card, the AI

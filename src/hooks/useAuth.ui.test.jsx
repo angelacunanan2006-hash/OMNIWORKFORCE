@@ -133,3 +133,80 @@ describe("useAuth: staying signed in after a page refresh", () => {
     expect(window.sessionStorage.length).toBe(0);
   });
 });
+
+describe("useAuth: a sign-in that the server ends while the person is working", () => {
+  const TOKEN = "working.jwt.token";
+  const NOTICE = "Your sign-in has ended. Please sign in again.";
+  let showToast;
+  beforeEach(() => {
+    window.sessionStorage.clear();
+    showToast = vi.fn();
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    window.sessionStorage.clear();
+  });
+
+  // Signed in (restored from a refresh); every later request answers `answer`.
+  async function signedInWith(answer) {
+    window.sessionStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify({ token: TOKEN }));
+    const fetchMock = vi.fn(async (url) => (url === "/api/users/me" ? json(200, { user: employee }) : answer(url)));
+    vi.stubGlobal("fetch", fetchMock);
+    const view = renderHook(() => useAuth(showToast, vi.fn(), vi.fn()));
+    await waitFor(() => expect(view.result.current.loggedIn).toBe(true));
+    return { ...view, fetchMock };
+  }
+  const screenRequest = (token = TOKEN) => window.fetch("/api/notifications", { headers: { Authorization: `Bearer ${token}` } });
+
+  it("sends the person back to sign in, with a message, when a screen's request is answered 'sign-in ended'", async () => {
+    const { result } = await signedInWith(() => json(401, { error: NOTICE, code: "SESSION_ENDED" }));
+    await act(async () => {
+      await screenRequest();
+    });
+    expect(result.current.loggedIn).toBe(false);
+    expect(result.current.token).toBeNull();
+    expect(result.current.loginError).toBe(NOTICE);
+    expect(showToast).toHaveBeenCalledWith(NOTICE);
+    expect(window.sessionStorage.getItem(SESSION_STORAGE_KEY)).toBeNull();
+  });
+
+  it("does not log anyone out for a 401 that is not about the sign-in (a wrong current password)", async () => {
+    const { result } = await signedInWith(() => json(401, { error: "Current password is incorrect." }));
+    await act(async () => {
+      const res = await window.fetch("/api/users/me/password", { method: "PATCH", headers: { Authorization: `Bearer ${TOKEN}` } });
+      expect(res.status).toBe(401); // the screen still gets the answer and shows its own message
+    });
+    expect(result.current.loggedIn).toBe(true);
+    expect(result.current.loginError).toBe("");
+  });
+
+  it("ignores an 'ended' answer to a request that did not carry this sign-in", async () => {
+    const { result } = await signedInWith(() => json(401, { error: NOTICE, code: "SESSION_ENDED" }));
+    await act(async () => {
+      await screenRequest("some.other.token");
+      await window.fetch("/api/users/login", { method: "POST" });
+    });
+    expect(result.current.loggedIn).toBe(true);
+  });
+
+  it("a normal log out never shows the 'ended' message, even if the server answers its log-out request with 401", async () => {
+    const { result, fetchMock } = await signedInWith(() => json(401, { error: NOTICE, code: "SESSION_ENDED" }));
+    await act(async () => {
+      result.current.logout();
+    });
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith("/api/users/logout", expect.anything()));
+    expect(result.current.loggedIn).toBe(false);
+    expect(result.current.loginError).toBe("");
+    expect(showToast).not.toHaveBeenCalledWith(NOTICE);
+  });
+
+  it("puts the browser's own fetch back when nobody is signed in any more", async () => {
+    const { result, unmount } = await signedInWith(() => json(200, {}));
+    const watching = window.fetch;
+    await act(async () => {
+      result.current.logout();
+    });
+    expect(window.fetch).not.toBe(watching);
+    unmount();
+  });
+});

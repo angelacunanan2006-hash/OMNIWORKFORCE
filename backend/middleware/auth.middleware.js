@@ -21,12 +21,12 @@ export async function requireAuth(req, res, next) {
   try {
     payload = jwt.verify(token, process.env.JWT_SECRET, { algorithms: ["HS256"] });
   } catch {
-    return res.status(401).json({ error: "Invalid or expired token" });
+    return res.status(401).json({ error: "Invalid or expired token", code: "SESSION_ENDED" });
   }
 
   // Short-lived "second step" tokens only prove the password was correct; they are not sessions.
   if (payload.purpose) {
-    return res.status(401).json({ error: "Invalid or expired token" });
+    return res.status(401).json({ error: "Invalid or expired token", code: "SESSION_ENDED" });
   }
 
   // A session issued to a privileged account that has not enrolled in MFA yet can do
@@ -49,7 +49,7 @@ export async function requireAuth(req, res, next) {
     }
     const activeUser = await User.getById(payload.id);
     if (!activeUser) {
-      return res.status(401).json({ error: "Account is no longer active. Please sign in again." });
+      return res.status(401).json({ error: "Account is no longer active. Please sign in again.", code: "SESSION_ENDED" });
     }
     // A token issued before the last password change / Admin MFA reset carries an older number.
     if ((Number(payload.sv) || 0) !== (Number(activeUser.session_version) || 0)) {

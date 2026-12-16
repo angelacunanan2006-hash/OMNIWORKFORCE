@@ -338,6 +338,32 @@ test("signing out cancels that one sign-in token on the server, and only that on
   assert.equal((await call("GET", "/api/users/me", { token: legacy })).status, 200);
 });
 
+test("every answer that means 'this sign-in has ended' says so with a code, and no other 401 does", async () => {
+  // The screens use this code to send the person back to the sign-in page. A 401 for any other reason
+  // (a wrong current password, a missing header) must NOT carry it, or typing a wrong password would log you out.
+  const good = (await login("employee@omniworkforce.ph")).body.token;
+  const decoded = jwt.decode(good);
+  const expired = jwt.sign({ id: decoded.id, email: decoded.email, role: decoded.role, sv: decoded.sv }, process.env.JWT_SECRET, { algorithm: "HS256", expiresIn: -30 });
+  const forged = jwt.sign({ id: decoded.id, email: decoded.email, role: decoded.role, sv: decoded.sv }, "some-other-secret-0123456789abcdef", { algorithm: "HS256", expiresIn: "1h" });
+  const gone = jwt.sign({ id: 987654321, email: "gone@omniworkforce.ph", role: "Agent/Employee", sv: 0 }, process.env.JWT_SECRET, { algorithm: "HS256", expiresIn: "1h" });
+  const secondStep = jwt.sign({ id: decoded.id, purpose: "mfa" }, process.env.JWT_SECRET, { algorithm: "HS256", expiresIn: "5m" });
+
+  for (const [label, token] of Object.entries({ expired, forged, "deleted account": gone, "second-step token": secondStep })) {
+    const res = await call("GET", "/api/users/me", { token });
+    assert.equal(res.status, 401, label);
+    assert.equal(res.body.code, "SESSION_ENDED", `${label} is reported as an ended sign-in`);
+  }
+
+  const noHeader = await call("GET", "/api/users/me");
+  assert.equal(noHeader.status, 401);
+  assert.equal(noHeader.body.code, undefined, "a request with no sign-in at all is not an ended sign-in");
+
+  const wrongPassword = await call("PATCH", "/api/users/me/password", { token: good, body: { currentPassword: "not-my-password-99", newPassword: "river-lamp-stone-47-new" } });
+  assert.equal(wrongPassword.status, 401);
+  assert.equal(wrongPassword.body.code, undefined, "a wrong current password must not end the sign-in");
+  assert.equal((await call("GET", "/api/users/me", { token: good })).status, 200, "and the sign-in still works");
+});
+
 test("adding MFA_ENCRYPTION_KEY later keeps existing authenticator setups working and moves them to the new key", async () => {
   const { deriveBoxKey } = await import("../services/secret-box.js");
   const { decryptSecret } = await import("../services/secret-box.js");

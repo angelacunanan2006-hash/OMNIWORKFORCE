@@ -163,6 +163,7 @@ export default function ComposeModal({
                 type="text"
                 className="compose-input"
                 placeholder="Enter message subject"
+                maxLength={200}
                 value={subject}
                 onChange={(event) => setSubject(event.target.value)}
               />
@@ -173,6 +174,7 @@ export default function ComposeModal({
               <textarea
                 className="compose-textarea"
                 placeholder="Write your department email or drop files here to attach…"
+                maxLength={10000}
                 value={body}
                 onChange={(event) => setBody(event.target.value)}
               />

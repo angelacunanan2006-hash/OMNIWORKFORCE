@@ -27,6 +27,22 @@ function saveToken(token) {
   }
 }
 
+// What the server's "your sign-in has ended" answer looks like (see requireAuth in the backend).
+const SESSION_ENDED_CODE = "SESSION_ENDED";
+const SESSION_ENDED_NOTICE = "Your sign-in has ended. Please sign in again.";
+
+function authorizationOf(args) {
+  const [input, init] = args;
+  const headers = init?.headers ?? (typeof Request !== "undefined" && input instanceof Request ? input.headers : undefined);
+  if (!headers) return "";
+  if (typeof headers.get === "function") return headers.get("Authorization") || "";
+  return headers.Authorization || headers.authorization || "";
+}
+
+function urlOf(input) {
+  return typeof input === "string" ? input : String(input?.url || input || "");
+}
+
 function forgetSavedToken() {
   try {
     window.sessionStorage.removeItem(SESSION_STORAGE_KEY);
@@ -90,6 +106,41 @@ export default function useAuth(showToast, onLogin, onRestore) {
     // Runs once, when the page loads.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // While someone is signed in, watch the answers to their requests. When the server says this exact
+  // sign-in has ended (it ran out after 8 hours, the password was changed, an Admin reset it), every
+  // screen would otherwise keep showing "could not load" errors. Send the person back to sign in instead.
+  // Only that specific answer counts: a 401 for a wrong "current password" must not log anyone out.
+  useEffect(() => {
+    if (!token) return undefined;
+    const nativeFetch = window.fetch;
+    let handled = false;
+    const watching = async (...args) => {
+      const response = await nativeFetch.apply(window, args);
+      if (!handled && response?.status === 401 && authorizationOf(args) === `Bearer ${token}`) {
+        const url = urlOf(args[0]);
+        if (url.includes("/api/") && !url.includes("/users/logout")) {
+          try {
+            const copy = typeof response.clone === "function" ? response.clone() : response;
+            const body = await copy.json();
+            if (body?.code === SESSION_ENDED_CODE) {
+              handled = true;
+              logout({ notice: SESSION_ENDED_NOTICE });
+            }
+          } catch {
+            // Not a JSON answer from our server: leave it to the screen that asked.
+          }
+        }
+      }
+      return response;
+    };
+    window.fetch = watching;
+    return () => {
+      if (window.fetch === watching) window.fetch = nativeFetch;
+    };
+    // `logout` is rebuilt on every render but only reads the same token this effect already depends on.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [token]);
 
   const startSession = (newToken, user) => {
     setMfaChallenge(null);
@@ -205,7 +256,9 @@ export default function useAuth(showToast, onLogin, onRestore) {
   // Forced enrolment finished: the server returned a full session.
   const finishMfaSetup = ({ token: newToken, user }) => startSession(newToken, user);
 
-  const logout = () => {
+  const logout = (options) => {
+    // `options.notice` is set when the server ended the sign-in (not the person): say so on the sign-in page.
+    const notice = typeof options?.notice === "string" ? options.notice : "";
     // Tell the server to cancel this sign-in token, so a copy of it stops working at once. Not awaited:
     // the person is signed out on screen straight away, even if the network is slow or down.
     const endingToken = token || setupSession?.token;
@@ -222,13 +275,14 @@ export default function useAuth(showToast, onLogin, onRestore) {
     setLoggedIn(false);
     setEmail("");
     setPassword("");
-    setLoginError("");
+    setLoginError(notice);
     setCaptchaToken("");
     setRole("");
     setLoggedInEmail("");
     setToken(null);
     setMfaChallenge(null);
     setSetupSession(null);
+    if (notice) showToast(notice);
   };
 
   // Spread into any fetch() call from another hook that needs to hit a

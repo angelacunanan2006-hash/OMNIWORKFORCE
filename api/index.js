@@ -195,6 +195,18 @@ app.use((err, req, res, _next) => {
   if (err?.code === "22P02") {
     return res.status(400).json({ error: "Invalid identifier or field format." });
   }
+  // Bad input that reaches the database is the caller's mistake (400), never a server fault (500):
+  // a number too big for its column (an id like 99999999999999999999), text with a hidden null
+  // character, text that is too long, a date that is not a date, a required field left out.
+  if (err?.code === "22003") return res.status(400).json({ error: "A number is too large or too small." });
+  if (err?.code === "22021" || err?.code === "22P05") {
+    return res.status(400).json({ error: "The text contains a character that is not allowed." });
+  }
+  if (err?.code === "22001") return res.status(400).json({ error: "One of the fields is too long." });
+  if (err?.code === "22007" || err?.code === "22008") {
+    return res.status(400).json({ error: "One of the dates is not a valid date." });
+  }
+  if (err?.code === "23502") return res.status(400).json({ error: "A required field is missing." });
   if (err?.code === "23505") return res.status(409).json({ error: "That value already exists." });
   if (err?.code === "23503") return res.status(400).json({ error: "Referenced record does not exist." });
   if (err?.code === "23514") return res.status(400).json({ error: "Invalid value for one of the fields." });

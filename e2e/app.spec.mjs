@@ -308,6 +308,24 @@ test("the AI page fits laptop-size screens: no scroll bar of its own on the welc
   expect(problems).toEqual([]);
 });
 
+test("when the server ends a sign-in while the person is working, they land on the sign-in page with a message", async ({ page }) => {
+  const problems = watchForPageErrors(page);
+  await signInAndWait(page, "employee");
+  await waitForScreenToSettle(page);
+  const token = await page.evaluate(() => JSON.parse(window.sessionStorage.getItem("owf_session")).token);
+
+  // Someone else ends this exact sign-in (here: the same token is cancelled from outside the page).
+  const cancelled = await page.request.post("/api/users/logout", { headers: { Authorization: `Bearer ${token}` } });
+  expect(cancelled.status()).toBe(200);
+
+  // The next thing a screen asks for is refused. Instead of "could not load" errors, the person is sent to sign in.
+  await page.evaluate((t) => window.fetch("/api/notifications", { headers: { Authorization: `Bearer ${t}` } }), token);
+  await expect(page.locator("#emailInput")).toBeVisible();
+  await expect(page.getByText("Your sign-in has ended. Please sign in again.").first()).toBeVisible();
+  expect(await page.evaluate(() => window.sessionStorage.getItem("owf_session"))).toBeNull();
+  expect(problems).toEqual([]);
+});
+
 test("a page refresh keeps the person signed in on the same screen, and logging out ends it", async ({ page }) => {
   const problems = watchForPageErrors(page);
   await signInAndWait(page, "employee");
