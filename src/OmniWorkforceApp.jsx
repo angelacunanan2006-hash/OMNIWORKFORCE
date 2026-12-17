@@ -549,6 +549,7 @@ export default function OmniWorkforceApp() {
 									account={auth.loggedInEmail}
 									onClose={() => setSecurityOpen(false)}
 									showToast={showToast}
+									onSignedOutEverywhere={logout}
 								/>
 							</Suspense>
 						</ErrorBoundary>

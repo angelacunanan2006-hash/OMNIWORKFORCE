@@ -458,6 +458,33 @@ test("when the server ends a sign-in while the person is working, they land on t
   expect(problems).toEqual([]);
 });
 
+test("My security: Sign out of all devices ends the sign-in everywhere and the person can sign in again", async ({ page }) => {
+  const problems = watchForPageErrors(page);
+  await signInAndWait(page, "employee");
+  await waitForScreenToSettle(page);
+  const token = await page.evaluate(() => JSON.parse(window.sessionStorage.getItem("owf_session")).token);
+  expect((await page.request.get("/api/users/me", { headers: { Authorization: `Bearer ${token}` } })).status()).toBe(200);
+
+  await page.getByRole("button", { name: "My security" }).click();
+  const dialog = page.getByRole("dialog", { name: "My security" });
+  await expect(dialog).toBeVisible();
+  await dialog.getByRole("button", { name: "Sign out of all devices" }).click();
+  // It asks first: nothing has happened yet.
+  expect((await page.request.get("/api/users/me", { headers: { Authorization: `Bearer ${token}` } })).status()).toBe(200);
+  await dialog.getByRole("button", { name: "Yes, sign out everywhere" }).click();
+
+  // Back on the sign-in page, and the old token is dead everywhere.
+  await expect(page.locator("#emailInput")).toBeVisible();
+  expect(await page.evaluate(() => window.sessionStorage.getItem("owf_session"))).toBeNull();
+  const ended = await page.request.get("/api/users/me", { headers: { Authorization: `Bearer ${token}` } });
+  expect(ended.status()).toBe(401);
+  expect((await ended.json()).code).toBe("SESSION_ENDED");
+
+  // A new sign-in works.
+  await signInAndWait(page, "employee");
+  expect(problems).toEqual([]);
+});
+
 test("a page refresh keeps the person signed in on the same screen, and logging out ends it", async ({ page }) => {
   const problems = watchForPageErrors(page);
   await signInAndWait(page, "employee");

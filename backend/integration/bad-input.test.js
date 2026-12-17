@@ -42,7 +42,7 @@ const MOUNT = {
   "privacy.routes.js": "/api/privacy",
 };
 // Signing out would cancel the token the test is using.
-const SKIP = new Set(["POST /api/users/logout"]);
+const SKIP = new Set(["POST /api/users/logout", "POST /api/users/me/sign-out-everywhere"]);
 
 const routes = [];
 for (const [file, prefix] of Object.entries(MOUNT)) {

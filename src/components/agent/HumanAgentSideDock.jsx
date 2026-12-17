@@ -7,6 +7,10 @@ import { ROLES } from "../../constants/roles";
 import { EASE_OUT, SPRING_SNAPPY } from "../shared/MotionPrimitives";
 import "./AiAgentSideDock.css";
 import { friendlyMessage } from "../../utils/loadFailure";
+import useFallbackRefresh, { sameItems } from "../../hooks/useFallbackRefresh";
+
+// What makes a request look different: its status, who has it, how many messages it holds, and its last change.
+const TICKET_SIGNATURE = (t) => `${t.id}|${t.status}|${t.assigned_agent_id ?? ""}|${t.message_count ?? ""}|${t.updated_at ?? ""}`;
 
 const DEPARTMENTS = [
   "HR & People Ops",
@@ -194,6 +198,21 @@ export default function HumanAgentSideDock({
     if (selectedTicketId) loadMessages(selectedTicketId);
     else setMessages([]);
   }, [selectedTicketId, authHeader]);
+
+  // The hosted website has no live connection. While the dock is open, once a minute, quietly look for new
+  // replies; nothing is redrawn or scrolled when nothing changed, and a failed refresh says nothing.
+  useFallbackRefresh(
+    socket,
+    async () => {
+      const data = await adminApiRequest("/human-agent/overview", authHeader);
+      if (Array.isArray(data.agents)) setAgents(data.agents);
+      if (Array.isArray(data.tickets)) setTickets((current) => (sameItems(current, data.tickets, TICKET_SIGNATURE) ? current : data.tickets));
+      if (!selectedTicketId) return;
+      const latest = await adminApiRequest(`/human-agent/tickets/${selectedTicketId}/messages`, authHeader);
+      if (Array.isArray(latest.messages)) setMessages((current) => (sameItems(current, latest.messages, (m) => String(m.id)) ? current : latest.messages));
+    },
+    { enabled: open }
+  );
 
   useEffect(() => {
     if (open) {

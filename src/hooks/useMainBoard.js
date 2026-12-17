@@ -3,6 +3,7 @@ import { ROLES } from "../constants/roles";
 import { prepareAnnouncementImage } from "../utils/imageUpload";
 import { fileToBase64 } from "../utils/attachmentRules";
 import { friendlyMessage } from "../utils/loadFailure";
+import useFallbackRefresh from "./useFallbackRefresh";
 
 const API_BASE = "/api";
 
@@ -112,6 +113,23 @@ export default function useMainBoard(token, authHeader, socket, showToast) {
       socket.off("post:reactions", onReactions);
     };
   }, [socket]);
+
+  // On the hosted website there is no live connection, so ask for the feed again once a minute (quietly: a failed
+  // refresh keeps what is on screen and says nothing).
+  useFallbackRefresh(
+    socket,
+    async () => {
+      const res = await fetch(`${API_BASE}/posts`, { headers: { ...authHeader } });
+      if (!res.ok) return;
+      const data = await res.json();
+      if (Array.isArray(data)) setPosts((current) => {
+        const next = data.map(mapPost);
+        const same = current.length === next.length && current.every((post, i) => post.id === next[i].id && JSON.stringify(post.reactions) === JSON.stringify(next[i].reactions));
+        return same ? current : next;
+      });
+    },
+    { enabled: Boolean(token) }
+  );
 
   const handleMainBoardPost = async () => {
     const content = postContent.trim();

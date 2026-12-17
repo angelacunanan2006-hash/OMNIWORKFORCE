@@ -8,6 +8,7 @@ import { SPRING_SNAPPY, staggerContainer, staggerItem } from "../shared/MotionPr
 import "../admin/AdminPortal.css";
 import "./AgentTasksView.css";
 import { friendlyMessage } from "../../utils/loadFailure";
+import useFallbackRefresh from "../../hooks/useFallbackRefresh";
 
 const STATUS_PILL = { "To Do": "pending", "In Progress": "interview", Done: "verified" };
 
@@ -99,13 +100,17 @@ export default function AgentTasksView({ role, authHeader, showToast, socket }) 
 
   const load = useCallback(
     async (quiet = false) => {
-      if (!quiet) setLoading(true);
-      setError("");
+      if (!quiet) {
+        setLoading(true);
+        setError("");
+      }
       try {
         const next = await adminApiRequest("/agent-tasks", authHeader);
         setData(next);
+        setError("");
       } catch (requestError) {
-        setError(friendlyMessage(requestError, "Could not load the tasks."));
+        // A quiet refresh that fails keeps the list on screen and says nothing; the next one tries again.
+        if (!quiet) setError(friendlyMessage(requestError, "Could not load the tasks."));
       } finally {
         setLoading(false);
       }
@@ -135,6 +140,9 @@ export default function AgentTasksView({ role, authHeader, showToast, socket }) 
       socket.off("agent-task:updated", refresh);
     };
   }, [socket, load]);
+
+  // The hosted website has no live connection: ask again once a minute.
+  useFallbackRefresh(socket, () => load(true));
 
   const categories = data.options?.categories || [];
   const priorities = data.options?.priorities || ["Low", "Normal", "High", "Urgent"];

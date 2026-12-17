@@ -6,7 +6,7 @@ import { friendlyMessage } from "../../utils/loadFailure";
 
 // "My security" dialog: shows whether two-step sign-in is on, lets the person turn it on,
 // and (only where the role does not require it) turn it off again.
-export default function SecurityModal({ authHeader, account, onClose, showToast }) {
+export default function SecurityModal({ authHeader, account, onClose, showToast, onSignedOutEverywhere }) {
   const [status, setStatus] = useState(null);
   const [loadError, setLoadError] = useState("");
   const [setting, setSetting] = useState(false);
@@ -16,6 +16,9 @@ export default function SecurityModal({ authHeader, account, onClose, showToast 
   const [code, setCode] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [confirmingEnd, setConfirmingEnd] = useState(false);
+  const [endingAll, setEndingAll] = useState(false);
+  const [endError, setEndError] = useState("");
   const dialogRef = useRef(null);
 
   // The recovery codes appear once. While they are on screen the dialog must not close by accident.
@@ -68,6 +71,22 @@ export default function SecurityModal({ authHeader, account, onClose, showToast 
       setError(friendlyMessage(err));
     } finally {
       setBusy(false);
+    }
+  };
+
+  const signOutEverywhere = async () => {
+    if (endingAll) return;
+    setEndingAll(true);
+    setEndError("");
+    try {
+      const res = await fetch("/api/users/me/sign-out-everywhere", { method: "POST", headers: authHeader });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || "Could not sign you out of your other devices.");
+      showToast?.("You are signed out on every device. Please sign in again.");
+      onSignedOutEverywhere?.();
+    } catch (err) {
+      setEndError(friendlyMessage(err, "Could not sign you out of your other devices."));
+      setEndingAll(false);
     }
   };
 
@@ -198,6 +217,29 @@ export default function SecurityModal({ authHeader, account, onClose, showToast 
                 </div>
               </>
             )}
+            <div className="sec-flow sec-everywhere">
+              <p className="sec-lead">
+                Lost a phone or used a shared computer? You can end every sign-in of your account on all devices,
+                this one included.
+              </p>
+              {endError && <div role="alert" className="sec-alert">{endError}</div>}
+              {confirmingEnd ? (
+                <div className="sec-btn-row">
+                  <button type="button" className="sec-btn sec-btn-danger" onClick={signOutEverywhere} disabled={endingAll}>
+                    {endingAll ? "Signing out…" : "Yes, sign out everywhere"}
+                  </button>
+                  <button type="button" className="sec-btn" onClick={() => setConfirmingEnd(false)} disabled={endingAll}>
+                    Cancel
+                  </button>
+                </div>
+              ) : (
+                <div className="sec-btn-row">
+                  <button type="button" className="sec-btn" onClick={() => setConfirmingEnd(true)}>
+                    Sign out of all devices
+                  </button>
+                </div>
+              )}
+            </div>
           </section>
         )}
       </div>

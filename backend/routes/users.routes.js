@@ -24,6 +24,9 @@ router.get("/me", requireAuth, usersController.getMe);
 // Signing out: cancels this sign-in token on the server.
 router.post("/logout", requireAuth, usersController.logout);
 
+// Ends every sign-in of the person asking, on all their devices.
+router.post("/me/sign-out-everywhere", requireAuth, usersController.signOutEverywhere);
+
 // Authenticated self-service password rotation
 router.patch("/me/password", requireAuth, auditRoute("auth.password.change_own", { entityType: "user" }), usersController.changeOwnPassword);
 

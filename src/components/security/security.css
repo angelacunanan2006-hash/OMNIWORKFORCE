@@ -57,3 +57,5 @@
 @media (prefers-reduced-motion: reduce) {
   .sec-modal { transition: none; }
 }
+
+.sec-everywhere { margin-top: 6px; padding-top: 14px; border-top: 1px solid var(--border); }

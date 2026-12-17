@@ -6,6 +6,10 @@ import HumanAvatar from "../shared/HumanAvatar";
 import { EASE_OUT, SPRING_SNAPPY } from "../shared/MotionPrimitives";
 import "./HumanAgentWorkspace.css";
 import { friendlyMessage } from "../../utils/loadFailure";
+import useFallbackRefresh, { sameItems } from "../../hooks/useFallbackRefresh";
+
+// What makes a request look different: its status, who has it, how many messages it holds, and its last change.
+const TICKET_SIGNATURE = (t) => `${t.id}|${t.status}|${t.assigned_agent_id ?? ""}|${t.message_count ?? ""}|${t.updated_at ?? ""}`;
 
 const DEPARTMENTS = [
   "HR & People Ops",
@@ -191,6 +195,18 @@ export default function HumanAgentWorkspace({
       socket.off("human-agent:message-new", onMessageNew);
     };
   }, [socket, selectedTicketId]);
+
+  // The hosted website has no live connection. Once a minute, quietly look for new requests and replies; nothing
+  // is redrawn or scrolled when nothing changed, and a failed refresh says nothing.
+  useFallbackRefresh(socket, async () => {
+    const data = await adminApiRequest("/human-agent/overview", authHeader);
+    if (data.myAvailability) setMyAvailability(data.myAvailability);
+    if (Array.isArray(data.agents)) setAgents(data.agents);
+    if (Array.isArray(data.tickets)) setTickets((current) => (sameItems(current, data.tickets, TICKET_SIGNATURE) ? current : data.tickets));
+    if (!selectedTicketId) return;
+    const latest = await adminApiRequest(`/human-agent/tickets/${selectedTicketId}/messages`, authHeader);
+    if (Array.isArray(latest.messages)) setMessages((current) => (sameItems(current, latest.messages, (m) => String(m.id)) ? current : latest.messages));
+  });
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });

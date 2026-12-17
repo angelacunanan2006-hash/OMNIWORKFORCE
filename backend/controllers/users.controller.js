@@ -331,6 +331,14 @@ export const logout = asyncHandler(async (req, res) => {
   res.json({ ok: true });
 });
 
+// Ends every sign-in of the person who asks, on all their devices (this one included).
+export const signOutEverywhere = asyncHandler(async (req, res) => {
+  await User.endAllSessions(req.user.id);
+  await revokeToken(req.auth?.jti, req.auth?.exp);
+  await recordAudit(req, { action: "auth.sessions.end_all", details: {} });
+  res.json({ ok: true });
+});
+
 export const getMe = asyncHandler(async (req, res) => {
   const account = await User.getById(req.user.id);
   if (!account) return res.status(401).json({ error: "Account is no longer active. Please sign in again." });
@@ -606,7 +614,7 @@ export const remove = asyncHandler(async (req, res) => {
     // The account already has history (notifications, messages, posts, payroll steps...), which is kept.
     if (err?.code === "23503") {
       return res.status(409).json({
-        error: "This account already has records (such as messages, notifications or posts), so it cannot be deleted.",
+        error: "This account already has records (such as messages, notifications or posts), so it cannot be deleted. Admin Office can use Personal data > Erase instead: it removes the person's details and locks the login, and keeps the records.",
       });
     }
     throw err;

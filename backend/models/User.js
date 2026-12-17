@@ -342,12 +342,28 @@ const User = {
     }
   },
 
+  // A changed role ends that person's current sign-ins (session_version + 1), so the new role starts from a fresh
+  // sign-in: someone promoted to Admin Office or Payroll Officers must then pass the two-step check like anyone else.
+  // Saving the same role again changes nothing.
   async update(id, { role }) {
     const { rows } = await db.query(
-      "UPDATE users SET role = $1 WHERE id = $2 RETURNING id, email, role, created_at",
+      `UPDATE users
+       SET role = $1,
+           session_version = session_version + CASE WHEN role IS DISTINCT FROM $1 THEN 1 ELSE 0 END
+       WHERE id = $2
+       RETURNING id, email, role, created_at`,
       [role, id]
     );
     return rows[0];
+  },
+
+  // "Sign out everywhere": every token issued so far for this person stops working, on every device.
+  async endAllSessions(id) {
+    const { rows } = await db.query(
+      "UPDATE users SET session_version = session_version + 1 WHERE id = $1 RETURNING id",
+      [id]
+    );
+    return rows.length > 0;
   },
 
   // Deliberately separate from update() above — password changes are a

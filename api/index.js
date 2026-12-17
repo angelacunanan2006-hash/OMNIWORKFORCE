@@ -21,6 +21,7 @@ import analyticsRoutes from "../backend/routes/analytics.routes.js";
 import auditRoutes from "../backend/routes/audit.routes.js";
 import privacyRoutes from "../backend/routes/privacy.routes.js";
 import { AdaptiveRateLimitStore } from "../backend/services/pg-rate-limit-store.js";
+import { apiRateKey } from "../backend/services/rate-limit-key.js";
 import { bootstrapDatabase } from "../backend/config/bootstrapDemo.js";
 import { createCorsOptionsDelegate } from "../backend/config/cors.js";
 import { isProduction, startupWarnings } from "../backend/services/startup-checks.js";
@@ -141,6 +142,8 @@ const apiLimiter = rateLimit({
   passOnStoreError: true,
   windowMs: 15 * 60 * 1000,
   limit: 600,
+  // Counted per signed-in person (internet address for everyone else): see rate-limit-key.js.
+  keyGenerator: apiRateKey,
   standardHeaders: true,
   legacyHeaders: false,
 });

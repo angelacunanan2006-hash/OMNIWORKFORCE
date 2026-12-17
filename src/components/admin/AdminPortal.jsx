@@ -11,6 +11,7 @@ import "./AdminPortal.css";
 import PayrollWorkspace from "../payroll/PayrollWorkspace";
 import BpoPayrollOverview from "../payroll/BpoPayrollOverview";
 import { friendlyMessage } from "../../utils/loadFailure";
+import useFallbackRefresh, { sameItems } from "../../hooks/useFallbackRefresh";
 
 const CANDIDATE_STAGES = [
   "Pending Application",
@@ -791,6 +792,27 @@ export function AdminTeamMessenger({ authHeader, loggedInEmail = "", socket, col
       socket.off("conversation:new", onNewConversation);
     };
   }, [socket, selectedConversationId, authHeader]);
+
+  // The hosted website has no live connection. Once a minute, quietly look for new messages and conversations;
+  // nothing is redrawn or scrolled when nothing changed, and a failed refresh says nothing.
+  useFallbackRefresh(socket, async () => {
+    const rows = await adminApiRequest("/conversations", authHeader);
+    setConversations((current) =>
+      sameItems(current, rows, (c) => `${c.id}|${c.name}|${c.unread_count ?? ""}|${c.last_message?.id ?? ""}|${c.updated_at ?? ""}`) ? current : rows
+    );
+    if (!selectedConversationId) return;
+    const latest = await adminApiRequest(`/conversations/${selectedConversationId}/messages`, authHeader);
+    let changed = false;
+    setMessages((current) => {
+      if (sameItems(current, latest, (m) => String(m.id))) return current;
+      changed = true;
+      return latest;
+    });
+    if (changed) {
+      await adminApiRequest(`/conversations/${selectedConversationId}/read`, authHeader, { method: "PATCH" });
+      setConversations(await adminApiRequest("/conversations", authHeader));
+    }
+  });
 
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });

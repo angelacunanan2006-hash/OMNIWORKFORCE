@@ -1,4 +1,5 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { act } from "@testing-library/react";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import AgentTasksView from "./AgentTasksView";
@@ -244,5 +245,36 @@ describe("Team Tasks (managers)", () => {
 
     const alerts = await screen.findAllByRole("alert");
     expect(alerts.some((node) => node.textContent === "That person is not an agent.")).toBe(true);
+  });
+});
+
+describe("My Tasks on the hosted website (no live connection)", () => {
+  afterEach(() => vi.useRealTimers());
+
+  it("picks up a task someone else assigned within a minute, and keeps the list if a refresh fails", async () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    const { state, fetchMock } = fakeTaskServer(TASKS);
+    const offlineSocket = { connected: false, on: () => {}, off: () => {} };
+    render(<AgentTasksView role={ROLES.EMPLOYEE} authHeader={AUTH} showToast={() => {}} socket={offlineSocket} />);
+    await screen.findByText("Call back 5 members with open claims");
+    expect(screen.queryByText("Brand new task from HR")).toBeNull();
+
+    state.tasks = [makeTask(50, "Brand new task from HR", "To Do"), ...state.tasks];
+    await act(async () => {
+      vi.advanceTimersByTime(60_000);
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+    expect(await screen.findByText("Brand new task from HR")).toBeTruthy();
+
+    // The next refresh fails: the list stays and no error message appears.
+    fetchMock.mockImplementation(async () => {
+      throw new TypeError("Failed to fetch");
+    });
+    await act(async () => {
+      vi.advanceTimersByTime(60_000);
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+    expect(screen.getByText("Brand new task from HR")).toBeTruthy();
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 });
