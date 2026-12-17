@@ -259,6 +259,9 @@ function computeEngagementScore(post) {
 
 export default function MainBoard({
   posts,
+  postsTotal = null,
+  loadingOlder = false,
+  loadOlderPosts,
   postContent,
   setPostContent,
   fileInputRef,
@@ -903,6 +906,14 @@ export default function MainBoard({
                 })
               )}
             </AnimatePresence>
+            {Number.isFinite(postsTotal) && postsTotal > posts.length && (
+              <div className="board-older" role="note">
+                <span>Showing the newest {posts.length.toLocaleString()} of {postsTotal.toLocaleString()} posts.</span>{" "}
+                <button type="button" className="admin-secondary-btn" onClick={loadOlderPosts} disabled={loadingOlder}>
+                  {loadingOlder ? "Loading…" : "Show older posts"}
+                </button>
+              </div>
+            )}
           </div>
         </div>
 

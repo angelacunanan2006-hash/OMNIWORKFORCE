@@ -2,6 +2,7 @@
 // screens (see playwright.config.mjs). They use the real built site and the real server.
 import { expect, test } from "@playwright/test";
 import {
+  ACCOUNTS,
   expectNoHorizontalOverflow,
   openScreen,
   signIn,
@@ -482,6 +483,65 @@ test("My security: Sign out of all devices ends the sign-in everywhere and the p
 
   // A new sign-in works.
   await signInAndWait(page, "employee");
+  expect(problems).toEqual([]);
+});
+
+test("My security: lists where the person is signed in and signs one other device out on its own", async ({ page }) => {
+  const problems = watchForPageErrors(page);
+  await signInAndWait(page, "employee");
+  await waitForScreenToSettle(page);
+
+  // A second sign-in from "another device": the project's own test server accepts this stand-in human-check token.
+  const other = await page.request.post("/api/users/login", {
+    data: { email: ACCOUNTS.employee, password: "test", captchaToken: "e2e-stand-in-human-check" },
+    headers: { "x-forwarded-for": "10.77.7.7", "user-agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36 Edg/126.0.0.0" },
+  });
+  expect(other.status()).toBe(200);
+  const otherToken = (await other.json()).token;
+  expect((await page.request.get("/api/users/me", { headers: { Authorization: `Bearer ${otherToken}` } })).status()).toBe(200);
+
+  await page.getByRole("button", { name: "My security" }).click();
+  const dialog = page.getByRole("dialog", { name: "My security" });
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByText("Where you are signed in")).toBeVisible();
+  await expect(dialog.getByText("Edge on Windows")).toBeVisible();
+  await expect(dialog.getByText("This device", { exact: true })).toHaveCount(1);
+  // This device has no Sign out button (it is ended with Log out); the other one does. Earlier tests of the same run
+  // may have left other sign-ins of this demo account in the list, so the test looks only at its own entry.
+  const here = dialog.locator("li").filter({ has: page.getByText("This device", { exact: true }) });
+  await expect(here).toHaveCount(1);
+  await expect(here.getByRole("button", { name: "Sign out this device" })).toHaveCount(0);
+  const there = dialog.locator("li", { hasText: "Edge on Windows" });
+  await expect(there).toHaveCount(1);
+  await there.getByRole("button", { name: "Sign out this device" }).click();
+  await expect(dialog.getByText("Edge on Windows")).toHaveCount(0);
+
+  // The other device's token is dead; this screen is still signed in.
+  const ended = await page.request.get("/api/users/me", { headers: { Authorization: `Bearer ${otherToken}` } });
+  expect(ended.status()).toBe(401);
+  expect((await ended.json()).code).toBe("SESSION_ENDED");
+  await expect(dialog).toBeVisible();
+  const mine = await page.evaluate(() => JSON.parse(window.sessionStorage.getItem("owf_session")).token);
+  expect((await page.request.get("/api/users/me", { headers: { Authorization: `Bearer ${mine}` } })).status()).toBe(200);
+  expect(problems).toEqual([]);
+});
+
+test("Security audit log: an Admin downloads the log as a CSV file", async ({ page }) => {
+  const problems = watchForPageErrors(page);
+  await signInAndWait(page, "admin");
+  await waitForScreenToSettle(page);
+  await openScreen(page, "Security Audit Log");
+  await expect(page.getByRole("heading", { name: "Security audit log", level: 1 })).toBeVisible();
+
+  const [download] = await Promise.all([page.waitForEvent("download"), page.getByRole("button", { name: "Download CSV" }).click()]);
+  expect(download.suggestedFilename()).toMatch(/^audit-log-\d{4}-\d{2}-\d{2}\.csv$/);
+  const path = await download.path();
+  const { readFileSync } = await import("node:fs");
+  const text = readFileSync(path, "utf8");
+  expect(text.charCodeAt(0)).toBe(0xfeff);
+  expect(text).toContain("id,time_utc,actor_id,actor_email,actor_role,action,entity_type,entity_id,outcome,ip,details");
+  expect(text).toContain("auth.login");
+  await expect(page.getByRole("status")).toContainText(/Downloaded|rows|entries/i);
   expect(problems).toEqual([]);
 });
 

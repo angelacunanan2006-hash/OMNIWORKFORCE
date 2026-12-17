@@ -453,3 +453,20 @@ CREATE TABLE IF NOT EXISTS revoked_sessions (
   revoked_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 CREATE INDEX IF NOT EXISTS idx_revoked_sessions_expires ON revoked_sessions (expires_at);
+
+-- Signed-in devices. Each full sign-in is written down so the person can see where their account is signed in and end
+-- one of them: a short device label ("Chrome on Android"), the internet address it came from, and when it started and
+-- ends. No token, no password, no full browser string. A sign-in is only listed while its session number still matches
+-- the account's (a password change, role change, two-step reset or "sign out of all devices" ends it) and it has not
+-- been signed out or expired. Rows go with the account, are removed by the retention script and by erase, and the table
+-- is left out of backups.
+CREATE TABLE IF NOT EXISTS user_sessions (
+  jti             TEXT PRIMARY KEY,
+  user_id         BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  session_version INTEGER NOT NULL,
+  device          TEXT NOT NULL,
+  ip              TEXT,
+  created_at      TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  expires_at      TIMESTAMPTZ NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_user_sessions_user ON user_sessions (user_id, created_at DESC);

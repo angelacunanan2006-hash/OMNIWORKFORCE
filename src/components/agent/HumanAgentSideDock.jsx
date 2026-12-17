@@ -7,7 +7,7 @@ import { ROLES } from "../../constants/roles";
 import { EASE_OUT, SPRING_SNAPPY } from "../shared/MotionPrimitives";
 import "./AiAgentSideDock.css";
 import { friendlyMessage } from "../../utils/loadFailure";
-import useFallbackRefresh, { sameItems } from "../../hooks/useFallbackRefresh";
+import useFallbackRefresh, { OPEN_CHAT_REFRESH_MS, sameItems } from "../../hooks/useFallbackRefresh";
 
 // What makes a request look different: its status, who has it, how many messages it holds, and its last change.
 const TICKET_SIGNATURE = (t) => `${t.id}|${t.status}|${t.assigned_agent_id ?? ""}|${t.message_count ?? ""}|${t.updated_at ?? ""}`;
@@ -207,11 +207,17 @@ export default function HumanAgentSideDock({
       const data = await adminApiRequest("/human-agent/overview", authHeader);
       if (Array.isArray(data.agents)) setAgents(data.agents);
       if (Array.isArray(data.tickets)) setTickets((current) => (sameItems(current, data.tickets, TICKET_SIGNATURE) ? current : data.tickets));
-      if (!selectedTicketId) return;
+    },
+    { enabled: open }
+  );
+  // While a request is open in the dock, look for new replies every few seconds.
+  useFallbackRefresh(
+    socket,
+    async () => {
       const latest = await adminApiRequest(`/human-agent/tickets/${selectedTicketId}/messages`, authHeader);
       if (Array.isArray(latest.messages)) setMessages((current) => (sameItems(current, latest.messages, (m) => String(m.id)) ? current : latest.messages));
     },
-    { enabled: open }
+    { enabled: open && Boolean(selectedTicketId), intervalMs: OPEN_CHAT_REFRESH_MS }
   );
 
   useEffect(() => {

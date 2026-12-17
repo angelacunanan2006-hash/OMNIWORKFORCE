@@ -22,6 +22,7 @@ export const SCHEMA_STEPS = [
   { version: 12, name: "012_revoked_sessions" },
   { version: 13, name: "013_direct_emails" },
   { version: 14, name: "014_mail_and_notification_indexes" },
+  { version: 15, name: "015_signed_in_devices" },
 ];
 
 export const EXPECTED_SCHEMA_VERSION = SCHEMA_STEPS[SCHEMA_STEPS.length - 1].version;

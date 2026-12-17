@@ -63,6 +63,7 @@ async function countsFor(queryable, { userIds, applicantIds }) {
     support_messages: await q("SELECT COUNT(*)::int AS n FROM support_ticket_messages WHERE sender_id = ANY($1::bigint[])", [userIds]),
     notifications: await q("SELECT COUNT(*)::int AS n FROM notifications WHERE user_id = ANY($1::bigint[])", [userIds]),
     ai_chats: await q("SELECT COUNT(*)::int AS n FROM ai_conversations WHERE user_id = ANY($1::bigint[])", [userIds]),
+    signed_in_devices: await q("SELECT COUNT(*)::int AS n FROM user_sessions WHERE user_id = ANY($1::bigint[])", [userIds]),
   };
 }
 
@@ -110,6 +111,10 @@ export async function exportPersonalData(rawEmail) {
     ),
     support_messages: await rows(
       "SELECT id, ticket_id, sender_type, body, created_at FROM support_ticket_messages WHERE sender_id = ANY($1::bigint[]) ORDER BY id",
+      [userIds]
+    ),
+    signed_in_devices: await rows(
+      "SELECT device, ip, created_at AS signed_in_at, expires_at FROM user_sessions WHERE user_id = ANY($1::bigint[]) ORDER BY created_at",
       [userIds]
     ),
     ai_chat_history: await rows(
@@ -182,6 +187,7 @@ export async function erasePersonalData(rawEmail, actor, { dryRun = true } = {})
     await client.query("DELETE FROM notifications WHERE user_id = ANY($1::bigint[])", [userIds]);
     await client.query("DELETE FROM password_reset_tokens WHERE user_id = ANY($1::bigint[])", [userIds]);
     await client.query("DELETE FROM ai_approvals WHERE user_id = ANY($1::bigint[])", [userIds]);
+    await client.query("DELETE FROM user_sessions WHERE user_id = ANY($1::bigint[])", [userIds]);
     await client.query("DELETE FROM ai_conversations WHERE user_id = ANY($1::bigint[])", [userIds]); // their messages go with them
     await client.query("UPDATE human_agent_status SET display_name = $2 WHERE user_id = ANY($1::bigint[])", [userIds, ERASED_NAME]);
     // The login: an address nobody can receive mail at, a password nobody knows, no authenticator,

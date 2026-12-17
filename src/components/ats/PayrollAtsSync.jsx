@@ -6,7 +6,7 @@ import PayrollWorkspace from "../payroll/PayrollWorkspace";
 import "../admin/AdminPortal.css";
 
 export default function PayrollAtsSync({ authHeader, showToast }) {
-  const { rows: payroll, loading, error, total: payrollTotal } = useAdminRows("/payroll", authHeader);
+  const { rows: payroll, loading, error, total: payrollTotal, loadMore: loadMorePayroll, loadingMore: loadingMorePayroll } = useAdminRows("/payroll", authHeader);
   const [activeTab, setActiveTab] = useState("payslips");
   const [search, setSearch] = useState("");
   const [selectedRecord, setSelectedRecord] = useState(null);
@@ -64,7 +64,7 @@ export default function PayrollAtsSync({ authHeader, showToast }) {
             />
           </div>
           {error && <div className="admin-notice admin-notice-error" role="alert">{error}</div>}
-          <ListLimitNote shown={payroll.length} total={payrollTotal} noun="payroll records" />
+          <ListLimitNote shown={payroll.length} total={payrollTotal} noun="payroll records" onLoadMore={loadMorePayroll} loading={loadingMorePayroll} />
           <div className="dash-card admin-table-card">
             {loading ? <div className="admin-notice">Loading payroll sync data…</div> : !error && visiblePayroll.length === 0 ? (
               <div className="admin-notice">No payroll records match this search.</div>

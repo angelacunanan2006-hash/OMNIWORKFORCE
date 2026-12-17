@@ -1116,3 +1116,12 @@
     width: 100%;
   }
 }
+
+.board-older {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  padding: 14px 4px 4px;
+  font-size: 0.9rem;
+}

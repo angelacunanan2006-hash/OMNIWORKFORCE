@@ -27,6 +27,10 @@ router.post("/logout", requireAuth, usersController.logout);
 // Ends every sign-in of the person asking, on all their devices.
 router.post("/me/sign-out-everywhere", requireAuth, usersController.signOutEverywhere);
 
+// Where the person is signed in (their own sign-ins) and signing one of them out.
+router.get("/me/sessions", requireAuth, usersController.listMySessions);
+router.delete("/me/sessions/:jti", requireAuth, usersController.endMySession);
+
 // Authenticated self-service password rotation
 router.patch("/me/password", requireAuth, auditRoute("auth.password.change_own", { entityType: "user" }), usersController.changeOwnPassword);
 

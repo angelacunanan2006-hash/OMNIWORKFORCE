@@ -113,7 +113,7 @@ function getInitials(name = "") {
 }
 
 export default function BpoPayrollOverview({ authHeader, showToast }) {
-  const { rows: payroll, loading, error, total: payrollTotal } = useAdminRows("/payroll", authHeader);
+  const { rows: payroll, loading, error, total: payrollTotal, loadMore: loadMorePayroll, loadingMore: loadingMorePayroll } = useAdminRows("/payroll", authHeader);
   const [deptFilter, setDeptFilter] = useState("all");
   const [search, setSearch] = useState("");
   const [selectedRecord, setSelectedRecord] = useState(null);
@@ -457,7 +457,7 @@ export default function BpoPayrollOverview({ authHeader, showToast }) {
             {error}
           </div>
         )}
-        <ListLimitNote shown={payroll.length} total={payrollTotal} noun="payroll records" />
+        <ListLimitNote shown={payroll.length} total={payrollTotal} noun="payroll records" onLoadMore={loadMorePayroll} loading={loadingMorePayroll} />
 
         {loading ? (
           <div className="admin-notice">Loading BPO payroll roster…</div>

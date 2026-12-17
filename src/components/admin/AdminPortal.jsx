@@ -11,7 +11,7 @@ import "./AdminPortal.css";
 import PayrollWorkspace from "../payroll/PayrollWorkspace";
 import BpoPayrollOverview from "../payroll/BpoPayrollOverview";
 import { friendlyMessage } from "../../utils/loadFailure";
-import useFallbackRefresh, { sameItems } from "../../hooks/useFallbackRefresh";
+import useFallbackRefresh, { OPEN_CHAT_REFRESH_MS, sameItems } from "../../hooks/useFallbackRefresh";
 
 const CANDIDATE_STAGES = [
   "Pending Application",
@@ -359,7 +359,7 @@ export function AdminPayrollDashboard({ authHeader, showToast }) {
 }
 
 export function AdminHrDashboard({ authHeader, showToast }) {
-  const { rows: applicants, loading, error, reload, total: applicantTotal } = useAdminRows("/applicants", authHeader);
+  const { rows: applicants, loading, error, reload, total: applicantTotal, loadMore: loadMoreApplicants, loadingMore: loadingMoreApplicants } = useAdminRows("/applicants", authHeader);
   const [updating, setUpdating] = useState("");
   const [actionError, setActionError] = useState("");
   const [selectedCandidate, setSelectedCandidate] = useState(null);
@@ -496,7 +496,7 @@ export function AdminHrDashboard({ authHeader, showToast }) {
             )}
           </div>
         </div>
-        <ListLimitNote shown={applicants.length} total={applicantTotal} noun="applicants" />
+        <ListLimitNote shown={applicants.length} total={applicantTotal} noun="applicants" onLoadMore={loadMoreApplicants} loading={loadingMoreApplicants} />
         <RequestState loading={loading} error={error} empty={visibleApplicants.length ? "" : (applicants.length ? "No candidates match your filter." : "No applicants are available.")}>
           <div className="table-responsive"><table>
             <thead><tr><th>Candidate ID</th><th>Name</th><th>Position</th><th>Current Stage</th><th>Hiring Decision</th><th>Update Stage</th></tr></thead>
@@ -567,8 +567,8 @@ export function AdminHrDashboard({ authHeader, showToast }) {
 }
 
 export function AdminAtsSync({ authHeader, showToast }) {
-  const { rows: payroll, loading: payrollLoading, error: payrollError, total: payrollTotal } = useAdminRows("/payroll", authHeader);
-  const { rows: applicants, loading: applicantsLoading, error: applicantsError, reload: reloadApplicants, total: applicantTotal } = useAdminRows("/applicants", authHeader);
+  const { rows: payroll, loading: payrollLoading, error: payrollError, total: payrollTotal, loadMore: loadMorePayroll, loadingMore: loadingMorePayroll } = useAdminRows("/payroll", authHeader);
+  const { rows: applicants, loading: applicantsLoading, error: applicantsError, reload: reloadApplicants, total: applicantTotal, loadMore: loadMoreApplicants, loadingMore: loadingMoreApplicants } = useAdminRows("/applicants", authHeader);
   const [activeTab, setActiveTab] = useState("payslips");
   const [search, setSearch] = useState("");
   const [syncFilter, setSyncFilter] = useState("all");
@@ -663,7 +663,7 @@ export function AdminAtsSync({ authHeader, showToast }) {
         </div>
       )}
       {activeTab === "payslips" ? <PayrollWorkspace authHeader={authHeader} showToast={showToast} /> : <div className="dash-card admin-table-card">
-        {activeTab === "recruitment" ? <ListLimitNote shown={applicants.length} total={applicantTotal} noun="applicants" /> : <ListLimitNote shown={payroll.length} total={payrollTotal} noun="payroll records" />}
+        {activeTab === "recruitment" ? <ListLimitNote shown={applicants.length} total={applicantTotal} noun="applicants" onLoadMore={loadMoreApplicants} loading={loadingMoreApplicants} /> : <ListLimitNote shown={payroll.length} total={payrollTotal} noun="payroll records" onLoadMore={loadMorePayroll} loading={loadingMorePayroll} />}
         <RequestState loading={isLoading} error={error} empty={activeTab === "recruitment" ? (visibleApplicants.length ? "" : "No applicants are available.") : (visiblePayroll.length ? "" : "No payroll records are available.")}>
           {activeTab === "monitoring" && <div className="table-responsive"><table><thead><tr><th>Employee ID</th><th>Full Name</th><th>Contact</th><th>Last Synced</th><th>Sync Status</th></tr></thead><tbody>
             {visiblePayroll.map((record) => { const applicant = applicantById.get(String(record.applicant_id)); return <tr key={record.id}><td><strong>{record.employee_code || "—"}</strong></td><td>{record.applicant_name || "Name unavailable"}</td><td>{applicant?.email || "—"}</td><td>{record.created_at ? new Date(record.created_at).toLocaleString() : "—"}</td><td><StatusPill type={/auto.?synced/i.test(record.status || "") ? "verified" : "pending"}>{record.status || "Needs review"}</StatusPill></td></tr>; })}
@@ -793,26 +793,29 @@ export function AdminTeamMessenger({ authHeader, loggedInEmail = "", socket, col
     };
   }, [socket, selectedConversationId, authHeader]);
 
-  // The hosted website has no live connection. Once a minute, quietly look for new messages and conversations;
-  // nothing is redrawn or scrolled when nothing changed, and a failed refresh says nothing.
+  // The hosted website has no live connection. Quietly look for new conversations once a minute, and for new
+  // messages in the open conversation every few seconds; nothing is redrawn or scrolled when nothing changed,
+  // and a failed refresh says nothing.
+  const messagesRef = useRef(messages);
+  messagesRef.current = messages;
   useFallbackRefresh(socket, async () => {
     const rows = await adminApiRequest("/conversations", authHeader);
     setConversations((current) =>
       sameItems(current, rows, (c) => `${c.id}|${c.name}|${c.unread_count ?? ""}|${c.last_message?.id ?? ""}|${c.updated_at ?? ""}`) ? current : rows
     );
-    if (!selectedConversationId) return;
-    const latest = await adminApiRequest(`/conversations/${selectedConversationId}/messages`, authHeader);
-    let changed = false;
-    setMessages((current) => {
-      if (sameItems(current, latest, (m) => String(m.id))) return current;
-      changed = true;
-      return latest;
-    });
-    if (changed) {
-      await adminApiRequest(`/conversations/${selectedConversationId}/read`, authHeader, { method: "PATCH" });
-      setConversations(await adminApiRequest("/conversations", authHeader));
-    }
   });
+  useFallbackRefresh(
+    socket,
+    async () => {
+      const openId = selectedConversationId;
+      const latest = await adminApiRequest(`/conversations/${openId}/messages`, authHeader);
+      if (sameItems(messagesRef.current, latest, (m) => String(m.id))) return;
+      setMessages(latest);
+      await adminApiRequest(`/conversations/${openId}/read`, authHeader, { method: "PATCH" });
+      setConversations(await adminApiRequest("/conversations", authHeader));
+    },
+    { enabled: Boolean(selectedConversationId), intervalMs: OPEN_CHAT_REFRESH_MS }
+  );
 
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });

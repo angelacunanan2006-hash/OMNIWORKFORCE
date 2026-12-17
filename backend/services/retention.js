@@ -50,6 +50,12 @@ export function retentionRules(env = process.env) {
       apply: "DELETE FROM password_reset_tokens WHERE expires_at < NOW() - INTERVAL '7 days'",
     },
     {
+      id: "old-signed-in-devices",
+      description: "Signed-in devices entries (device label and internet address) that ended more than 7 days ago: delete",
+      count: "SELECT COUNT(*)::int AS n FROM user_sessions WHERE expires_at < NOW() - INTERVAL '7 days'",
+      apply: "DELETE FROM user_sessions WHERE expires_at < NOW() - INTERVAL '7 days'",
+    },
+    {
       id: "old-ai-chats",
       description: `AI assistant chats not used for ${aiChatMonths} months: delete (their messages go with them)`,
       count: "SELECT COUNT(*)::int AS n FROM ai_conversations WHERE updated_at < NOW() - ($1 || ' months')::interval",

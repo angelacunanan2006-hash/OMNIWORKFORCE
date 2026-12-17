@@ -59,3 +59,12 @@
 }
 
 .sec-everywhere { margin-top: 6px; padding-top: 14px; border-top: 1px solid var(--border); }
+
+.sec-export { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px 14px; margin: 4px 0 12px; }
+.sec-export input[type="date"] { min-height: 38px; }
+
+.sec-devices { margin-top: 6px; padding-top: 14px; border-top: 1px solid var(--border); }
+.sec-subhead { margin: 0 0 8px; font-size: 1rem; }
+.sec-device-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.sec-device { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px; }
+.sec-device .sec-pill { margin-left: 8px; }

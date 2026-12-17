@@ -4,6 +4,10 @@ import { useEffect, useRef, useState } from "react";
 // one request per screen per person per minute.
 export const FALLBACK_REFRESH_MS = 60_000;
 
+// While a chat conversation is open on screen, ask a little more often so replies show up within seconds.
+// Still one small request per open chat per person, and only without a live connection and while the tab is showing.
+export const OPEN_CHAT_REFRESH_MS = 8_000;
+
 // True when two lists hold the same items in the same order, judged by the items' ids and a changing field.
 // Used so a quiet refresh does not redraw (or scroll) a list that has not changed.
 export function sameItems(a, b, signature = (item) => `${item?.id}|${item?.updated_at ?? item?.status ?? ""}`) {

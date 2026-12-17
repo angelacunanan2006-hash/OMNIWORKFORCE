@@ -9,7 +9,7 @@
 import crypto from "node:crypto";
 import pg from "pg";
 
-const SKIPPED = new Set(["rate_limit_hits", "password_reset_tokens", "ai_approvals", "schema_migrations"]);
+const SKIPPED = new Set(["rate_limit_hits", "password_reset_tokens", "ai_approvals", "user_sessions", "schema_migrations"]);
 const [urlA, urlB] = process.argv.slice(2);
 if (!urlA || !urlB) {
   console.error("Usage: node scripts/compare-databases.mjs <urlA> <urlB>");

@@ -56,8 +56,16 @@ function mapPost(post) {
   };
 }
 
+function readTotal(res) {
+  const header = Number(res.headers?.get?.("X-Total-Count"));
+  return Number.isFinite(header) && header >= 0 ? header : null;
+}
+
 export default function useMainBoard(token, authHeader, socket, showToast) {
   const [posts, setPosts] = useState([]);
+  // How many posts exist in total (the server sends the newest page first), for the "Show older posts" button.
+  const [postsTotal, setPostsTotal] = useState(null);
+  const [loadingOlder, setLoadingOlder] = useState(false);
   const [postContent, setPostContent] = useState("");
   const [postImageName, setPostImageName] = useState("");
   const [postFiles, setPostFiles] = useState([]);
@@ -74,10 +82,35 @@ export default function useMainBoard(token, authHeader, socket, showToast) {
       return;
     }
     fetch(`${API_BASE}/posts`, { headers: { ...authHeader } })
-      .then((res) => res.json())
+      .then((res) => {
+        setPostsTotal(readTotal(res));
+        return res.json();
+      })
       .then((data) => setPosts(Array.isArray(data) ? data.map(mapPost) : []))
       .catch(() => showToast("Could not load the Main Board feed."));
   }, [token, authHeader]);
+
+  // "Show older posts": the next page under the posts already on screen.
+  const loadOlderPosts = async () => {
+    if (loadingOlder) return;
+    setLoadingOlder(true);
+    try {
+      const res = await fetch(`${API_BASE}/posts?offset=${posts.length}`, { headers: { ...authHeader } });
+      if (!res.ok) throw new Error("not ok");
+      const total = readTotal(res);
+      const data = await res.json();
+      if (!Array.isArray(data)) throw new Error("not a list");
+      setPosts((items) => {
+        const seen = new Set(items.map((post) => post.id));
+        return [...items, ...data.map(mapPost).filter((post) => !seen.has(post.id))];
+      });
+      if (total !== null) setPostsTotal(total);
+    } catch {
+      showToast("Could not load older posts. Please try again.");
+    } finally {
+      setLoadingOlder(false);
+    }
+  };
 
   // Live updates — every connected user, including whoever performed the
   // action, receives these the same way (see server: broadcast() sends to
@@ -121,12 +154,23 @@ export default function useMainBoard(token, authHeader, socket, showToast) {
     async () => {
       const res = await fetch(`${API_BASE}/posts`, { headers: { ...authHeader } });
       if (!res.ok) return;
+      const total = readTotal(res);
       const data = await res.json();
-      if (Array.isArray(data)) setPosts((current) => {
-        const next = data.map(mapPost);
-        const same = current.length === next.length && current.every((post, i) => post.id === next[i].id && JSON.stringify(post.reactions) === JSON.stringify(next[i].reactions));
-        return same ? current : next;
-      });
+      if (Array.isArray(data)) {
+        if (total !== null) setPostsTotal(total);
+        setPosts((current) => {
+          const next = data.map(mapPost);
+          const same = current.length === next.length && current.every((post, i) => post.id === next[i].id && JSON.stringify(post.reactions) === JSON.stringify(next[i].reactions));
+          if (same) return current;
+          // Keep any older posts the person already loaded under the fresh newest page: those not in it that are
+          // no newer than its last post (a post that was deleted from the newest page is not kept).
+          if (next.length === 0) return next;
+          const fresh = new Set(next.map((post) => post.id));
+          const boundary = new Date(next[next.length - 1].createdAt).getTime();
+          const older = current.filter((post) => !fresh.has(post.id) && new Date(post.createdAt).getTime() <= boundary);
+          return [...next, ...older];
+        });
+      }
     },
     { enabled: Boolean(token) }
   );
@@ -234,6 +278,9 @@ export default function useMainBoard(token, authHeader, socket, showToast) {
 
   return {
     posts,
+    postsTotal,
+    loadingOlder,
+    loadOlderPosts,
     postContent,
     setPostContent,
     fileInputRef,

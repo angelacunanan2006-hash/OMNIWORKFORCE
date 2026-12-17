@@ -20,10 +20,11 @@ export const BACKUP_FORMAT = "omniworkforce-backup";
 export const BACKUP_VERSION = 1;
 export const MIN_PASSPHRASE_LENGTH = 12;
 
-// Tables that are useless (or unsafe) to bring back: rate-limit counters, password-reset links and AI
-// "ask first" cards (all short-lived, long expired by the time anyone restores), and the schema ledger
-// (every database writes its own when the app starts, so copying another's would only conflict).
-export const EXCLUDED_TABLES = new Set(["rate_limit_hits", "password_reset_tokens", "ai_approvals", "schema_migrations"]);
+// Tables that are useless (or unsafe) to bring back: rate-limit counters, password-reset links, AI "ask first"
+// cards and the signed-in devices list (all short-lived, long expired by the time anyone restores; the devices
+// list also holds internet addresses that need not sit in a backup), and the schema ledger (every database writes
+// its own when the app starts, so copying another's would only conflict).
+export const EXCLUDED_TABLES = new Set(["rate_limit_hits", "password_reset_tokens", "ai_approvals", "user_sessions", "schema_migrations"]);
 
 const ENCRYPTED_MAGIC = Buffer.from("OWBKENC1");
 const ROWS_PER_INSERT = 200;

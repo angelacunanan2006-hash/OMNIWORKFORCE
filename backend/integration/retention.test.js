@@ -42,6 +42,7 @@ before(async () => {
   for (const [read, age] of [[true, "8 months"], [true, "1 month"], [false, "8 months"]]) {
     made.notes.push((await db.query(`INSERT INTO notifications (user_id, title, is_read, created_at) VALUES ($1, 'retention test', $2, NOW() - INTERVAL '${age}') RETURNING id`, [userId, read])).rows[0].id);
   }
+  await db.query("INSERT INTO user_sessions (jti, user_id, session_version, device, expires_at) VALUES ('retention-session-old', $1, 0, 'Old device', NOW() - INTERVAL '10 days'), ('retention-session-recent', $1, 0, 'Recent device', NOW() - INTERVAL '1 day')", [userId]);
   await db.query("INSERT INTO ai_conversations (id, user_id, title, created_at, updated_at) VALUES ('retention-chat-old', $1, 'old chat', NOW() - INTERVAL '8 months', NOW() - INTERVAL '8 months')", [userId]);
   await db.query("INSERT INTO ai_conversations (id, user_id, title) VALUES ('retention-chat-new', $1, 'new chat')", [userId]);
   await db.query("INSERT INTO ai_conversation_messages (conversation_id, role, body) VALUES ('retention-chat-old', 'user', 'old question'), ('retention-chat-new', 'user', 'new question')");
@@ -50,6 +51,7 @@ before(async () => {
 
 after(async () => {
   try {
+    await db.query("DELETE FROM user_sessions WHERE jti LIKE 'retention-session-%'");
     await db.query("DELETE FROM ai_conversations WHERE id IN ('retention-chat-old', 'retention-chat-new')");
     await db.query("DELETE FROM payroll_records WHERE id = ANY($1::bigint[])", [made.records]);
     await db.query("DELETE FROM applicants WHERE id = ANY($1::bigint[])", [made.applicants]);
@@ -68,6 +70,7 @@ test("by default it only reports, and changes nothing", async () => {
   assert.ok(byId(report, "read-notifications").matched >= 1);
   assert.ok(byId(report, "expired-reset-links").matched >= 1);
   assert.ok(byId(report, "old-ai-chats").matched >= 1);
+  assert.ok(byId(report, "old-signed-in-devices").matched >= 1);
   assert.ok(report.every((r) => r.changed === 0));
   const still = (await db.query("SELECT name, email FROM applicants WHERE id = $1", [made.ids.oldRejected])).rows[0];
   assert.equal(still.name, "Old Rejected Retention");
@@ -87,6 +90,8 @@ test("applying blanks only old rejected applicants with no pay record, and clear
   const left = (await db.query("SELECT is_read, created_at FROM notifications WHERE id = ANY($1::bigint[]) ORDER BY id", [made.notes])).rows;
   assert.equal(left.length, 2, "only the old READ notification went");
   assert.equal((await db.query("SELECT count(*)::int AS n FROM password_reset_tokens WHERE token_hash = 'retention-test-old'")).rows[0].n, 0);
+  const sessions = (await db.query("SELECT jti FROM user_sessions WHERE jti LIKE 'retention-session-%' ORDER BY jti")).rows.map((r) => r.jti);
+  assert.deepEqual(sessions, ["retention-session-recent"], "a signed-in devices entry that ended 7+ days ago went; a recent one stayed");
 
   const chats = (await db.query("SELECT id FROM ai_conversations WHERE id IN ('retention-chat-old', 'retention-chat-new') ORDER BY id")).rows.map((r) => r.id);
   assert.deepEqual(chats, ["retention-chat-new"], "only the chat unused for 6+ months went");

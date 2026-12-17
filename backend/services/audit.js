@@ -106,3 +106,48 @@ export async function listAuditLogs({ limit = 50, before, action, actorId, outco
   );
   return rows;
 }
+
+// ---- Export (CSV) -------------------------------------------------------------------------------------------
+
+export const AUDIT_EXPORT_MAX_ROWS = 5000;
+const EXPORT_COLUMNS = ["id", "time_utc", "actor_id", "actor_email", "actor_role", "action", "entity_type", "entity_id", "outcome", "ip", "details"];
+
+// One CSV cell. Quotes follow RFC 4180. A cell that starts with = + - @ or a tab/return could be run as a formula
+// when the file is opened in a spreadsheet, so it gets a leading apostrophe (the usual guard); numbers pass through.
+export function csvCell(value) {
+  if (value === null || value === undefined) return "";
+  let text = typeof value === "string" ? value : typeof value === "object" ? JSON.stringify(value) : String(value);
+  if (typeof value === "string" && /^[=+\-@\t\r]/.test(text)) text = `'${text}`;
+  return /[",\r\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
+}
+
+/**
+ * The audit rows between two dates (inclusive, UTC), newest first, as CSV text. Stops at AUDIT_EXPORT_MAX_ROWS and
+ * says so with `truncated`, so a huge table cannot be pulled in one request.
+ */
+export async function exportAuditCsv({ from, to, action, outcome } = {}) {
+  const { rows } = await db.query(
+    `SELECT id, created_at, actor_id, actor_email, actor_role, action, entity_type, entity_id, outcome, ip, details
+     FROM audit_logs
+     WHERE ($1::timestamptz IS NULL OR created_at >= $1::timestamptz)
+       AND ($2::timestamptz IS NULL OR created_at < ($2::timestamptz + interval '1 day'))
+       AND ($3::text IS NULL OR action LIKE $3::text ESCAPE '\\')
+       AND ($4::text IS NULL OR outcome = $4::text)
+     ORDER BY id DESC
+     LIMIT $5`,
+    // The action filter matches the start of the name; % and _ in it are taken literally.
+    [from ? `${from}T00:00:00Z` : null, to ? `${to}T00:00:00Z` : null, action ? `${String(action).replace(/[\\%_]/g, "\\$&")}%` : null, outcome || null, AUDIT_EXPORT_MAX_ROWS + 1]
+  );
+  const truncated = rows.length > AUDIT_EXPORT_MAX_ROWS;
+  const kept = truncated ? rows.slice(0, AUDIT_EXPORT_MAX_ROWS) : rows;
+  const lines = [EXPORT_COLUMNS.join(",")];
+  for (const row of kept) {
+    const time = row.created_at instanceof Date ? row.created_at.toISOString() : row.created_at;
+    lines.push(
+      [row.id, time, row.actor_id, row.actor_email, row.actor_role, row.action, row.entity_type, row.entity_id, row.outcome, row.ip, row.details]
+        .map(csvCell)
+        .join(",")
+    );
+  }
+  return { csv: `\uFEFF${lines.join("\r\n")}\r\n`, count: kept.length, truncated };
+}

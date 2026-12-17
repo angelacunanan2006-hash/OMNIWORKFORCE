@@ -30,6 +30,7 @@ export async function adminApiRequest(path, authHeader, options = {}, onResponse
 export function useAdminRows(path, authHeader) {
   const [rows, setRows] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState("");
   // How many rows exist in total, when the server sent only the newest page of a long list.
   const [total, setTotal] = useState(null);
@@ -53,9 +54,34 @@ export function useAdminRows(path, authHeader) {
     }
   }, [path, authHeader]);
 
+  // "Show more": the next page of a long list, added under the rows already on screen.
+  const loadMore = useCallback(async () => {
+    if (loadingMore) return;
+    setLoadingMore(true);
+    setError("");
+    try {
+      let reportedTotal = null;
+      const next = `${path}${path.includes("?") ? "&" : "?"}offset=${rows.length}`;
+      const data = await adminApiRequest(next, authHeader, {}, (response) => {
+        const header = Number(response.headers?.get?.("X-Total-Count"));
+        reportedTotal = Number.isFinite(header) && header >= 0 ? header : null;
+      });
+      if (!Array.isArray(data)) throw new Error("The server returned an unexpected response.");
+      setRows((current) => {
+        const seen = new Set(current.map((row) => String(row.id)));
+        return [...current, ...data.filter((row) => !seen.has(String(row.id)))];
+      });
+      if (reportedTotal !== null) setTotal(reportedTotal);
+    } catch (requestError) {
+      setError(friendlyMessage(requestError, "Could not load more."));
+    } finally {
+      setLoadingMore(false);
+    }
+  }, [path, authHeader, rows.length, loadingMore]);
+
   useEffect(() => {
     reload();
   }, [reload]);
 
-  return { rows, setRows, loading, error, reload, total };
+  return { rows, setRows, loading, loadingMore, error, reload, loadMore, total };
 }

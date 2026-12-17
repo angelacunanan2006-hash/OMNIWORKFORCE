@@ -26,7 +26,7 @@ function makePost(overrides = {}) {
 
 const AUTH = { Authorization: "Bearer test-token" };
 
-function Harness({ role, posts = [], showToast = () => {}, handleMainBoardPost = () => {} }) {
+function Harness({ role, posts = [], postsTotal = null, loadOlderPosts = () => {}, showToast = () => {}, handleMainBoardPost = () => {} }) {
   const [postContent, setPostContent] = useState("");
   const [postImageName, setPostImageName] = useState("");
   const [postFiles, setPostFiles] = useState([]);
@@ -34,6 +34,8 @@ function Harness({ role, posts = [], showToast = () => {}, handleMainBoardPost =
   return (
     <MainBoard
       posts={posts}
+      postsTotal={postsTotal}
+      loadOlderPosts={loadOlderPosts}
       postContent={postContent}
       setPostContent={setPostContent}
       fileInputRef={fileInputRef}
@@ -171,5 +173,20 @@ describe("Main Board: reading announcements", () => {
     mockFetch(() => ({ status: 404, body: {} }));
     render(<Harness role={ROLES.EMPLOYEE} posts={[makePost({ image: "/api/posts/7/image" })]} />);
     expect(await screen.findByText("Attachment image unavailable")).toBeTruthy();
+  });
+});
+
+describe("Main Board: older posts", () => {
+  it("says how many posts are shown and loads older ones on request", async () => {
+    const loadOlderPosts = vi.fn();
+    render(<Harness role={ROLES.EMPLOYEE} posts={[makePost({ id: "7" }), makePost({ id: "6", body: "Another post" })]} postsTotal={230} loadOlderPosts={loadOlderPosts} />);
+    expect(screen.getByRole("note").textContent).toContain("Showing the newest 2 of 230 posts.");
+    await userEvent.click(screen.getByRole("button", { name: "Show older posts" }));
+    expect(loadOlderPosts).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows nothing extra when every post is already on screen", () => {
+    render(<Harness role={ROLES.EMPLOYEE} posts={[makePost()]} postsTotal={1} />);
+    expect(screen.queryByRole("button", { name: "Show older posts" })).toBeNull();
   });
 });

@@ -63,12 +63,16 @@ running by hand in the Supabase SQL editor on an older database.
   connection (Socket.IO). The hosted site runs on Vercel functions, which cannot keep a connection open, so there the
   page tries a few times and then falls back to asking for new notifications **once a minute** while the tab is showing (and
   at once when the person comes back to the tab). A notice about new mail also refreshes the inbox. The Main Board feed, task lists, the team messenger and the
-  human-agent desk do the same with no live connection: they ask again **once a minute** while the tab is showing, redraw only when
-  something changed and stay quiet if a refresh fails. True instant chat on the hosted site would need a hosted live-update service
+  human-agent desk do the same with no live connection: they ask again **once a minute** while the tab is showing (a chat that is
+  open on screen asks every **8 seconds**, so a reply shows up within a few seconds), redraw only when
+  something changed and stay quiet if a refresh fails. This is "near-live", not instant: true instant chat on the hosted site would need a hosted live-update service
   (Supabase Realtime, Pusher or Ably). Each signed-in person has their own request limit (600 per 15 minutes), so an office behind one
   internet address does not share one limit.
 - **Signing out.** A changed role ends that person's current sign-in (they sign in again under the new role, with the two-step check
-  where it applies). My security has **Sign out of all devices**, which ends every sign-in of that account at once.
+  where it applies). My security shows **Where you are signed in** (a short device name such as "Chrome on Android", the address and the time of each
+  sign-in, newest first) with **Sign out this device** for any other device, and **Sign out of all devices**, which ends every sign-in of that
+  account at once. The list only holds sign-ins made after this feature went live; it is kept in the `user_sessions` table (schema step 15),
+  is not part of backups, and is removed when the account is erased.
 - **Plain error messages.** People never see the browser's own wording ("Failed to fetch dynamically imported module",
   "Unexpected token '<'"). `src/utils/loadFailure.js` turns these into plain sentences. A screen whose files cannot be
   downloaded (no signal, or the site was updated while the tab was open) shows a box with **Try again** and keeps the menu;
@@ -160,7 +164,9 @@ Details, owner checklist and an honest list of limits: [`docs/security.md`](docs
   checked with the server (`GET /api/users/me`) on every load.
 - Append-only audit log of sign-ins and of who viewed or changed people and payroll data, including
   refused attempts, job-posting changes and every change the AI assistant makes for a person
-  (Admin-only page; the database refuses edits and deletes).
+  (Admin-only page; the database refuses edits and deletes). The page has **Download CSV** for a chosen date range and result filter
+  (up to 5,000 of the newest rows, cells that start like a spreadsheet formula are neutralised, and the download is itself logged).
+- Long lists show the newest rows first with a **Show more** button (applicants, payroll lists, runs) and the Main Board has **Show older posts**.
 - The AI assistant **asks first**. Before it sends an email or team message, changes a role, edits
   payroll, moves a payroll run, or publishes or deletes an announcement, the person sees a card with
   exactly what will happen and presses Approve or Cancel. The wording comes from the server, the card
@@ -207,10 +213,10 @@ docs/privacy.md     What personal data is held, retention, export and erase, bre
 
 ## Tests
 
-`npm test` runs two sets, 499 tests in all:
+`npm test` runs two sets, 524 tests in all:
 
-- **Server tests** (Node's test runner, 334 tests): unit tests plus end-to-end tests of the real Express
-  app over HTTP (sign-in, two-step login, lockout, session ending, server-side log-out, a role change and Sign out of all devices ending sign-ins, the per-person request counter, login timing, audit trail, rate limits, every
+- **Server tests** (Node's test runner, 343 tests): unit tests plus end-to-end tests of the real Express
+  app over HTTP (sign-in, two-step login, lockout, session ending, server-side log-out, a role change and Sign out of all devices ending sign-ins, the signed-in devices list (each sign-in listed, one ended on its own, nobody else's touched), the audit-log CSV download (quoting, formula-looking cells, filters, Admin only), the per-person request counter, login timing, audit trail, rate limits, every
   role's BPO task list, payroll run steps, hiring approval, audit entries for the AI assistant,
   announcement and email attachments, who can see, open, delete and be notified about a private or department email, the AI email draft with a scripted model, backup and restore, the AI assistant's approval step with a
   scripted stand-in model, a stuck or slow Gemini model, saved AI chat history and attached files (including a file that tries
@@ -219,10 +225,10 @@ docs/privacy.md     What personal data is held, retention, export and erase, bre
   **every API route** rejects a request with no sign-in, another sends odd ids, huge numbers, hidden
   characters and over-long text to **every route** as Admin and Employee and checks that none crashes with a 500, and another checks the role table above
   against the real server for every role.
-- **Screen tests** (Vitest + Testing Library, 165 tests): staying signed in after a refresh, the menu for each role, Main Board posting and
+- **Screen tests** (Vitest + Testing Library, 181 tests): staying signed in after a refresh, the menu for each role, Main Board posting and
   file rules, My Tasks and Team Tasks (for every role), Department Email (compose, the person choice and privacy note, Draft with AI, attachments,
   private replies, reading, starring), the day and night sign-in picture and how it reacts to the form, and the sign-in screen (human check, two-step code, recovery code, first-run
-  password, and that demo accounts never appear in a production build), the plain error boxes (a screen that cannot be downloaded can be tried again, an update reloads the page once), the once-a-minute refresh when there is no live connection (notifications and task lists), My security and Sign out of all devices, the AI approval card, the AI
+  password, and that demo accounts never appear in a production build), the plain error boxes (a screen that cannot be downloaded can be tried again, an update reloads the page once), the once-a-minute refresh when there is no live connection (notifications and task lists), My security (the signed-in devices list, Sign out of one device, Sign out of all devices), the audit-log Download CSV button, the open-chat refresh every 8 seconds, "Show more" on long lists and "Show older posts" on the Main Board, the AI approval card, the AI
   History panel and file attachments, the chat list on the full AI page, the three-lines menu button
   and the account box, the role-specific welcome cards, the
   password-recovery screen, the "more rows exist" note and the personal-data panel. They render the real screens
@@ -234,10 +240,10 @@ Two more checks run in GitHub Actions on every push (see `.github/workflows/ci.y
   server (set `TEST_DATABASE_URL` to an empty database; it expects a fresh one each time). A second step
   runs the real backup and restore commands and compares every table of the copy with the original.
 - **Real browsers.** `npm run test:e2e` builds the site and drives it with Playwright in Chrome,
-  Firefox and Safari's engine (WebKit), on a desktop and on phone-sized screens (30 tests in each of
+  Firefox and Safari's engine (WebKit), on a desktop and on phone-sized screens (32 tests in each of
   6 combinations; two of them, the laptop-size check and the sign-in picture check, run on desktop screens only): sign in as every role, work the task lists, review and approve a payroll run, open the main screens, email a file to
   another department and download it, ask the AI assistant a question with attached files and check that the
-  chat is saved, listed, reopened and deleted, check that a page refresh keeps the person signed in on the same screen and that log-out ends it, press Sign out of all devices and check the old sign-in is dead, check that the AI page fits laptop-size windows without a scroll bar of its own, cut the connection while a screen opens and fake bad server answers (no technical words may show, Try again must work), and check that nothing sticks out past the edge of a phone.
+  chat is saved, listed, reopened and deleted, check that a page refresh keeps the person signed in on the same screen and that log-out ends it, press Sign out of all devices and check the old sign-in is dead, see the signed-in devices list and sign one other device out on its own, download the audit log as a CSV file, check that the AI page fits laptop-size windows without a scroll bar of its own, cut the connection while a screen opens and fake bad server answers (no technical words may show, Try again must work), and check that nothing sticks out past the edge of a phone.
   In these tests the real Google software library runs inside the server but sends its requests to a small
   pretend Gemini on the same computer (`scripts/fake-gemini.mjs`), so no key and no internet are needed and
   nothing outside the computer is called. Google's own model is the one part they cannot test.

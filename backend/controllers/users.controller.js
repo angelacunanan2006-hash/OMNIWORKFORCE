@@ -21,6 +21,7 @@ import { mailStatus } from "../services/mail-config.js";
 import { ALL_ROLES, ROLES } from "../constants/roles.js";
 import { isPublicSetupClaimAllowed } from "../config/seed-policy.js";
 import { recordAudit } from "../services/audit.js";
+import { endSignIn, listSignIns, recordSignIn } from "../services/user-sessions.js";
 import { revokeToken } from "../services/token-revocation.js";
 import { decryptSecret, decryptSecretWithAny, deriveBoxKey, deriveBoxKeys, encryptSecret } from "../services/secret-box.js";
 import { generateTotpSecret, otpauthUrl, verifyTotp } from "../services/totp.js";
@@ -57,6 +58,22 @@ function signSession(user, extraClaims = {}, expiresIn = sessionExpiresIn()) {
     // jwtid = a random id for this one token, so signing out can cancel exactly this token.
     { algorithm: "HS256", expiresIn, jwtid: crypto.randomUUID() }
   );
+}
+
+// A full sign-in: a token plus a line in the signed-in devices list (a short device label and address). The list is
+// for the person's own information; if writing it fails the sign-in still works.
+async function signFullSession(req, user) {
+  const token = signSession(user);
+  const claims = jwt.decode(token) || {};
+  await recordSignIn({
+    userId: user.id,
+    jti: claims.jti,
+    expiresAtSeconds: claims.exp,
+    sessionVersion: user.session_version,
+    userAgent: req.headers?.["user-agent"],
+    ip: req.ip,
+  });
+  return token;
 }
 
 // Everything the browser may learn about an account. Password hash, lockout counters and all
@@ -250,7 +267,7 @@ export const login = asyncHandler(async (req, res) => {
   });
   const token = mfaMandatory
     ? signSession(user, { mfaSetup: true }, MFA_SETUP_TOKEN_TTL)
-    : signSession(user);
+    : await signFullSession(req, user);
   res.json({ token, user: publicUser(user), ...(mfaMandatory ? { mfaSetupRequired: true } : {}) });
 });
 
@@ -321,7 +338,7 @@ export const loginMfa = asyncHandler(async (req, res) => {
     details: { mfa: method, ...(recoveryLeft !== undefined ? { recoveryCodesLeft: recoveryLeft } : {}) },
   });
   const full = await User.getById(row.id);
-  res.json({ token: signSession(full), user: { ...publicUser(full), mfa_enabled: true } });
+  res.json({ token: await signFullSession(req, full), user: { ...publicUser(full), mfa_enabled: true } });
 });
 
 // Signing out cancels this one sign-in token on the server (other sign-ins of the same person are untouched).
@@ -336,6 +353,29 @@ export const signOutEverywhere = asyncHandler(async (req, res) => {
   await User.endAllSessions(req.user.id);
   await revokeToken(req.auth?.jti, req.auth?.exp);
   await recordAudit(req, { action: "auth.sessions.end_all", details: {} });
+  res.json({ ok: true });
+});
+
+// Where the person's account is signed in right now (their own sign-ins only), newest first.
+export const listMySessions = asyncHandler(async (req, res) => {
+  const rows = await listSignIns(req.user.id);
+  res.json({
+    sessions: rows.map((row) => ({
+      id: row.jti,
+      device: row.device,
+      ip: row.ip,
+      signedInAt: row.created_at,
+      expiresAt: row.expires_at,
+      current: row.jti === req.auth?.jti,
+    })),
+  });
+});
+
+// Signs out one of the person's own sign-ins (another device, or this one). Another person's id is "not found".
+export const endMySession = asyncHandler(async (req, res) => {
+  const ended = await endSignIn(req.user.id, req.params.jti);
+  if (!ended) return res.status(404).json({ error: "That sign-in was not found. It may already have ended." });
+  await recordAudit(req, { action: "auth.session.end_one", details: { thisDevice: req.params.jti === req.auth?.jti } });
   res.json({ ok: true });
 });
 
@@ -389,7 +429,7 @@ export const enableMfa = asyncHandler(async (req, res) => {
   // The recovery codes are shown exactly once; only their salted hashes are stored.
   // A full session replaces the enrolment-only one the browser may have been holding.
   const full = await User.getById(req.user.id);
-  res.json({ enabled: true, recoveryCodes: codes, token: signSession(full), user: { ...publicUser(full), mfa_enabled: true } });
+  res.json({ enabled: true, recoveryCodes: codes, token: await signFullSession(req, full), user: { ...publicUser(full), mfa_enabled: true } });
 });
 
 export const disableMfa = asyncHandler(async (req, res) => {
@@ -505,7 +545,7 @@ export const changeOwnPassword = asyncHandler(async (req, res) => {
 
   const updated = await User.updatePassword(req.user.id, newPassword);
   // Every older sign-in just ended; hand this browser a fresh token so it is not logged out.
-  res.json({ message: "Your password has been updated.", token: signSession(updated) });
+  res.json({ message: "Your password has been updated.", token: await signFullSession(req, updated) });
 });
 
 // Enforces strict privilege boundaries:

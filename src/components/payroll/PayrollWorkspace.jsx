@@ -70,7 +70,7 @@ function LineItemsEditor({ label, items, onChange }) {
 }
 
 export default function PayrollWorkspace({ authHeader, showToast }) {
-  const { rows: runs, loading, error, reload, total: runTotal } = useAdminRows("/payroll-runs", authHeader);
+  const { rows: runs, loading, error, reload, total: runTotal, loadMore: loadMoreRuns, loadingMore: loadingMoreRuns } = useAdminRows("/payroll-runs", authHeader);
   const [selectedRunId, setSelectedRunId] = useState("");
   const [selectedRun, setSelectedRun] = useState(null);
   const [detailLoading, setDetailLoading] = useState(false);
@@ -227,7 +227,7 @@ export default function PayrollWorkspace({ authHeader, showToast }) {
       <div className="payroll-layout">
         <aside className="dash-card payroll-run-list">
           <h2>Payroll periods</h2>
-          <ListLimitNote shown={runs.length} total={runTotal} noun="payroll periods" />
+          <ListLimitNote shown={runs.length} total={runTotal} noun="payroll periods" onLoadMore={loadMoreRuns} loading={loadingMoreRuns} />
           {loading ? <div className="admin-notice">Loading payroll runs…</div> : error ? <div className="admin-notice admin-notice-error" role="alert">{error}</div> : latestRuns.length === 0 ? <div className="admin-notice">No payroll runs yet.</div> : latestRuns.map((run) => (
             <button
               className={`payroll-run-item ${String(run.id) === String(selectedRunId) ? "active" : ""}`}

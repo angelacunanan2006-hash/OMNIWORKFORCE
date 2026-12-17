@@ -23,6 +23,7 @@ person see, correct and object to the handling of their data.
 | Support tickets and messages | `support_*` | Help for staff | The requester and the support team |
 | Notifications | `notifications` | Telling a person something happened | That person |
 | AI assistant chat history: the person's questions, the assistant's answers, the names (not contents) of files attached | `ai_conversations`, `ai_conversation_messages` | Letting a person reopen an earlier chat | Only that person (not even Admin Office can open another person's chats in the app) |
+| Signed-in devices (a short device name such as "Chrome on Android", the address and the time of each sign-in) | `user_sessions` | Letting a person see and end their own sign-ins | Only that person |
 | Audit log (who did what, when, from which IP) | `audit_logs` | Accountability and security | Admin Office |
 
 The system has no fields for biometrics, health data or location tracking. Staff can attach files to
@@ -42,6 +43,7 @@ the environment variables in the last column.
 | AI assistant approval cards | 1 day | Deleted | fixed |
 | AI assistant chat history | 6 months since the last message | Whole chat deleted | `RETENTION_AI_CHAT_MONTHS` |
 | Expired rate-limit counters | 1 day | Deleted | fixed |
+| Signed-in devices entries | 7 days after the sign-in expired | Deleted | fixed |
 | Payslips | 5 years | **Report only.** Payroll is a financial record; decide with your adviser | `RETENTION_PAYROLL_YEARS` |
 | Audit log | 24 months | **Report only.** The log cannot be edited or deleted from the app; archive it outside the database if it must shrink | `RETENTION_AUDIT_MONTHS` |
 | Resolved support tickets | 24 months | **Report only** | `RETENTION_RESOLVED_TICKET_MONTHS` |
@@ -57,7 +59,7 @@ Only the **Admin Office** can do either. Both are recorded in the audit log with
 
 **A copy of their data.** Admin Office > Users > *Personal data requests* > enter the person's
 email > *Download their data*. The file is JSON and holds their accounts, applications, payroll
-identity and payslip rows, messages, notifications, support tickets, assigned tasks and recent
+identity and payslip rows, messages, notifications, support tickets, assigned tasks, signed-in devices (device name, address, time) and recent
 activity. It never contains password hashes or authenticator secrets. Send it to the person through
 a safe route and delete your copy. Check who is asking before you send anything.
 
@@ -71,7 +73,7 @@ What erasing changes:
 - Payroll record: bank details and TIN, SSS, PhilHealth and Pag-IBIG numbers are removed.
 - Payslips: the employee name is removed.
 - Private messages and support messages: the text becomes "[removed]"; support ticket subject too.
-- Notifications, reset links and AI approval cards for the person are deleted.
+- Notifications, reset links, AI approval cards and signed-in devices entries for the person are deleted.
 - The login: the email is replaced by a placeholder, the password and authenticator are cleared,
   the account is locked for good, and any open session stops working at once.
 

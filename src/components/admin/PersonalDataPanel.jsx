@@ -12,6 +12,7 @@ const COUNT_LABELS = {
   support_messages: "support messages",
   notifications: "notifications",
   ai_chats: "AI assistant chats",
+  signed_in_devices: "signed-in devices (device and address)",
 };
 
 /**
