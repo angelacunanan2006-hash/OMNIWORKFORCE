@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { adminApiRequest } from "../../hooks/useAdminRows";
+import { friendlyMessage } from "../../utils/loadFailure";
 
 const COUNT_LABELS = {
   accounts: "sign-in accounts",
@@ -51,7 +52,7 @@ export default function PersonalDataPanel({ authHeader, showToast, initialEmail 
       URL.revokeObjectURL(url);
       showToast?.("Personal data file downloaded. Keep it private.");
     } catch (requestError) {
-      setError(requestError.message || "Could not prepare the file.");
+      setError(friendlyMessage(requestError, "Could not prepare the file."));
     } finally {
       setBusy(false);
     }
@@ -63,7 +64,7 @@ export default function PersonalDataPanel({ authHeader, showToast, initialEmail 
     try {
       setPreview(await adminApiRequest("/privacy/erase", authHeader, { method: "POST", body: JSON.stringify({ email: email.trim() }) }));
     } catch (requestError) {
-      setError(requestError.message || "Could not check that person.");
+      setError(friendlyMessage(requestError, "Could not check that person."));
     } finally {
       setBusy(false);
     }
@@ -83,7 +84,7 @@ export default function PersonalDataPanel({ authHeader, showToast, initialEmail 
       showToast?.("Personal data erased.");
       onErased?.();
     } catch (requestError) {
-      setError(requestError.message || "Could not erase.");
+      setError(friendlyMessage(requestError, "Could not erase."));
     } finally {
       setBusy(false);
     }

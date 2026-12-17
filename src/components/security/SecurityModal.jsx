@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import MfaSetupFlow from "./MfaSetupFlow";
 import { isCompleteTotp, normalizeTotpInput } from "../../utils/security";
 import "./security.css";
+import { friendlyMessage } from "../../utils/loadFailure";
 
 // "My security" dialog: shows whether two-step sign-in is on, lets the person turn it on,
 // and (only where the role does not require it) turn it off again.
@@ -28,7 +29,7 @@ export default function SecurityModal({ authHeader, account, onClose, showToast 
       if (!res.ok) throw new Error(data.error || "Could not load your security settings.");
       setStatus(data);
     } catch (err) {
-      setLoadError(err.message);
+      setLoadError(friendlyMessage(err));
     }
   }, [authHeader]);
 
@@ -64,7 +65,7 @@ export default function SecurityModal({ authHeader, account, onClose, showToast 
       showToast?.("Two-step sign-in is now off.");
       await load();
     } catch (err) {
-      setError(err.message);
+      setError(friendlyMessage(err));
     } finally {
       setBusy(false);
     }

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { ROLES } from "../constants/roles";
 import { prepareAnnouncementImage } from "../utils/imageUpload";
 import { fileToBase64 } from "../utils/attachmentRules";
+import { friendlyMessage } from "../utils/loadFailure";
 
 const API_BASE = "/api";
 
@@ -151,7 +152,7 @@ export default function useMainBoard(token, authHeader, socket, showToast) {
       if (fileInputRef.current) fileInputRef.current.value = "";
       showToast("Announcement published successfully to Main Board!");
     } catch (error) {
-      showToast(error?.message || "Could not publish the announcement.");
+      showToast(friendlyMessage(error, "Could not publish the announcement."));
     } finally {
       setPublishing(false);
     }

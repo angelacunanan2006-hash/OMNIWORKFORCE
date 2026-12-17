@@ -1,4 +1,4 @@
-import { expect } from "@playwright/test";
+import { expect, test } from "@playwright/test";
 
 // Demo account password of the built-in temporary database used by the browser tests only.
 const DEMO_PASSWORD = "test";
@@ -37,8 +37,20 @@ export async function passHumanCheck(page) {
   await page.locator(".bot-challenge-tile").first().click();
 }
 
+// Every sign-in uses its own "visitor address". The server allows 30 sign-ins and 60 human-check requests per
+// address in 15 minutes, and a long browser run signs in more often than that from one address. Using a fresh address
+// each time keeps the run independent of how many tests it holds, without touching the limits themselves.
+let signInCount = 0;
+function freshVisitorAddress() {
+  const info = test.info();
+  const project = ([...info.project.name].reduce((sum, ch) => (sum * 31 + ch.charCodeAt(0)) % 180, 7) + 20) | 0;
+  const n = signInCount++;
+  return `10.${project}.${info.workerIndex % 250}.${(n % 250) + 1}`;
+}
+
 /** Opens the site and signs in through the real sign-in form. */
 export async function signIn(page, who, password = DEMO_PASSWORD) {
+  await page.context().setExtraHTTPHeaders({ "x-forwarded-for": freshVisitorAddress() });
   await page.goto("/");
   await expect(page.locator("#emailInput")).toBeVisible();
   await passHumanCheck(page);

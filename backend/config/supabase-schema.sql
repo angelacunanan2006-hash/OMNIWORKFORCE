@@ -216,6 +216,8 @@ CREATE TABLE IF NOT EXISTS emails (
 -- If the person's account is deleted, their private messages go with it (they never turn into department mail).
 ALTER TABLE emails ADD COLUMN IF NOT EXISTS recipient_id BIGINT REFERENCES users(id) ON DELETE CASCADE;
 CREATE INDEX IF NOT EXISTS idx_emails_recipient_id ON emails (recipient_id) WHERE recipient_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_emails_department_created ON emails (recipient_role, created_at DESC) WHERE recipient_id IS NULL;
+CREATE INDEX IF NOT EXISTS idx_emails_sender_created ON emails (sender_id, created_at DESC);
 
 CREATE TABLE IF NOT EXISTS notifications (
   id          BIGSERIAL PRIMARY KEY,
@@ -225,6 +227,7 @@ CREATE TABLE IF NOT EXISTS notifications (
   is_read     BOOLEAN DEFAULT false,
   created_at  TIMESTAMPTZ DEFAULT now()
 );
+CREATE INDEX IF NOT EXISTS idx_notifications_user_created ON notifications (user_id, created_at DESC, id DESC);
 
 CREATE TABLE IF NOT EXISTS conversations (
   id BIGSERIAL PRIMARY KEY,

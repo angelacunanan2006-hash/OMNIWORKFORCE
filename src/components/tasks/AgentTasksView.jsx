@@ -7,6 +7,7 @@ import StatusPill from "../shared/StatusPill";
 import { SPRING_SNAPPY, staggerContainer, staggerItem } from "../shared/MotionPrimitives";
 import "../admin/AdminPortal.css";
 import "./AgentTasksView.css";
+import { friendlyMessage } from "../../utils/loadFailure";
 
 const STATUS_PILL = { "To Do": "pending", "In Progress": "interview", Done: "verified" };
 
@@ -104,7 +105,7 @@ export default function AgentTasksView({ role, authHeader, showToast, socket }) 
         const next = await adminApiRequest("/agent-tasks", authHeader);
         setData(next);
       } catch (requestError) {
-        setError(requestError.message || "Could not load the tasks.");
+        setError(friendlyMessage(requestError, "Could not load the tasks."));
       } finally {
         setLoading(false);
       }
@@ -155,7 +156,7 @@ export default function AgentTasksView({ role, authHeader, showToast, socket }) 
       showToast?.(status === "Done" ? "Nice work — task marked done." : `Task moved to ${status}.`);
       await load(true);
     } catch (requestError) {
-      showToast?.(requestError.message || "Could not update the task.");
+      showToast?.(friendlyMessage(requestError, "Could not update the task."));
     } finally {
       setBusyId("");
     }
@@ -196,7 +197,7 @@ export default function AgentTasksView({ role, authHeader, showToast, socket }) 
       setForm((current) => ({ ...EMPTY_FORM, assignedTo: current.assignedTo, category: current.category }));
       await load(true);
     } catch (requestError) {
-      setFormError(requestError.message || "Could not assign the task.");
+      setFormError(friendlyMessage(requestError, "Could not assign the task."));
     } finally {
       setSaving(false);
     }

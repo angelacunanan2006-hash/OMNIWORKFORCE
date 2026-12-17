@@ -6,6 +6,7 @@ import Icon from "../shared/Icon";
 import StatusPill from "../shared/StatusPill";
 import CandidateContactModal from "./CandidateContactModal";
 import "../admin/AdminPortal.css";
+import { friendlyMessage } from "../../utils/loadFailure";
 
 const HR_STAGES = [
   "Pending Application",
@@ -104,7 +105,7 @@ export default function HRDashboard({ authHeader, showToast, role }) {
       }
       showToast(message);
     } catch (error) {
-      setActionError(error.message || "Could not update applicant.");
+      setActionError(friendlyMessage(error, "Could not update applicant."));
     } finally {
       setUpdating("");
     }

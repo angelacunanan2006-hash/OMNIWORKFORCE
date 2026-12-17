@@ -5,6 +5,7 @@ import Icon from "../shared/Icon";
 import HumanAvatar from "../shared/HumanAvatar";
 import { EASE_OUT, SPRING_SNAPPY } from "../shared/MotionPrimitives";
 import "./HumanAgentWorkspace.css";
+import { friendlyMessage } from "../../utils/loadFailure";
 
 const DEPARTMENTS = [
   "HR & People Ops",
@@ -103,7 +104,7 @@ export default function HumanAgentWorkspace({
         setSelectedTicketId(String(rows[0].id));
       }
     } catch (err) {
-      setError(err.message || "Could not load Human Agent Desk.");
+      setError(friendlyMessage(err, "Could not load Human Agent Desk."));
     } finally {
       setLoading(false);
     }
@@ -124,7 +125,7 @@ export default function HumanAgentWorkspace({
         );
       }
     } catch (err) {
-      setError(err.message || "Could not load session messages.");
+      setError(friendlyMessage(err, "Could not load session messages."));
     } finally {
       setMessagesLoading(false);
     }
@@ -221,7 +222,7 @@ export default function HumanAgentWorkspace({
       showToast?.(`Human Agent status set to ${nextAvailability}.`);
     } catch (err) {
       setMyAvailability(prev);
-      setError(err.message || "Could not update availability.");
+      setError(friendlyMessage(err, "Could not update availability."));
     }
   };
 
@@ -250,7 +251,7 @@ export default function HumanAgentWorkspace({
       setSelectedTicketId(String(ticket.id));
       showToast?.(`Live Human Agent request ${ticket.ticket_code} opened.`);
     } catch (err) {
-      setError(err.message || "Could not create support request.");
+      setError(friendlyMessage(err, "Could not create support request."));
     } finally {
       setSubmittingRequest(false);
     }
@@ -284,7 +285,7 @@ export default function HumanAgentWorkspace({
       }
       setReplyBody("");
     } catch (err) {
-      setError(err.message || "Could not send reply.");
+      setError(friendlyMessage(err, "Could not send reply."));
     } finally {
       setSending(false);
     }
@@ -307,7 +308,7 @@ export default function HumanAgentWorkspace({
       if (Array.isArray(data.messages)) setMessages(data.messages);
       showToast?.(`Claimed ${selectedTicket.ticket_code}. You are now live.`);
     } catch (err) {
-      setError(err.message || "Could not claim ticket.");
+      setError(friendlyMessage(err, "Could not claim ticket."));
     } finally {
       setUpdatingTicket(false);
     }
@@ -333,7 +334,7 @@ export default function HumanAgentWorkspace({
       if (Array.isArray(data.messages)) setMessages(data.messages);
       showToast?.(`Transferred ${selectedTicket.ticket_code} to ${targetDept}.`);
     } catch (err) {
-      setError(err.message || "Could not transfer ticket.");
+      setError(friendlyMessage(err, "Could not transfer ticket."));
     } finally {
       setUpdatingTicket(false);
     }
@@ -359,7 +360,7 @@ export default function HumanAgentWorkspace({
       if (Array.isArray(data.messages)) setMessages(data.messages);
       showToast?.(`${selectedTicket.ticket_code} marked ${nextStatus}.`);
     } catch (err) {
-      setError(err.message || "Could not update ticket status.");
+      setError(friendlyMessage(err, "Could not update ticket status."));
     } finally {
       setUpdatingTicket(false);
     }

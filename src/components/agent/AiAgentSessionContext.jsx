@@ -1,4 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { friendlyMessage } from "../../utils/loadFailure";
 
 const AiAgentSessionContext = createContext(null);
 
@@ -230,7 +231,7 @@ export function AiAgentSessionProvider({
       setConversations(Array.isArray(data) ? data : []);
       setHistoryError("");
     } catch (err) {
-      setHistoryError(err?.message || "Could not load your chat history.");
+      setHistoryError(friendlyMessage(err, "Could not load your chat history."));
     } finally {
       setHistoryLoading(false);
     }
@@ -250,7 +251,7 @@ export function AiAgentSessionProvider({
         retryFilesRef.current = new Map();
         return true;
       } catch (err) {
-        setHistoryError(err?.message || "Could not open that chat.");
+        setHistoryError(friendlyMessage(err, "Could not open that chat."));
         return false;
       }
     },
@@ -275,7 +276,7 @@ export function AiAgentSessionProvider({
         }
         return true;
       } catch (err) {
-        setHistoryError(err?.message || "Could not delete that chat.");
+        setHistoryError(friendlyMessage(err, "Could not delete that chat."));
         return false;
       }
     },
@@ -296,7 +297,7 @@ export function AiAgentSessionProvider({
       setConversationId("");
       return true;
     } catch (err) {
-      setHistoryError(err?.message || "Could not delete your chat history.");
+      setHistoryError(friendlyMessage(err, "Could not delete your chat history."));
       return false;
     }
   }, [authHeader]);
@@ -577,7 +578,7 @@ export function AiAgentSessionProvider({
         if (err?.name === "AbortError") {
           return false;
         }
-        const msgText = err?.message || "Could not reach the AI Agent.";
+        const msgText = friendlyMessage(err, "Could not reach the AI Agent.");
         setError(msgText);
         updateAgentMessage((msg) => ({
           ...msg,

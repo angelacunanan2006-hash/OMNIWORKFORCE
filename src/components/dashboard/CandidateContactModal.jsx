@@ -6,6 +6,7 @@ import Icon from "../shared/Icon";
 import HumanAvatar from "../shared/HumanAvatar";
 import StatusPill from "../shared/StatusPill";
 import { EASE_OUT, SPRING_SNAPPY } from "../shared/MotionPrimitives";
+import { friendlyMessage } from "../../utils/loadFailure";
 
 function getInitials(name) {
   return (name || "?")
@@ -99,7 +100,7 @@ export default function CandidateContactModal({
       showToast?.(successMsg);
       await onCandidateUpdated?.(updated);
     } catch (err) {
-      setActionError(err?.message || "Could not update hiring approval status.");
+      setActionError(friendlyMessage(err, "Could not update hiring approval status."));
     } finally {
       setSubmitting(false);
     }

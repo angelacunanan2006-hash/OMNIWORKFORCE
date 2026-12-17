@@ -4,6 +4,7 @@ import ListLimitNote from "../shared/ListLimitNote";
 import { downloadPayslipPdf } from "../../utils/downloadPayslipPdf";
 import StatusPill from "../shared/StatusPill";
 import "./PayrollWorkspace.css";
+import { friendlyMessage } from "../../utils/loadFailure";
 
 const NEXT_STATUS = {
   Draft: "Reviewed",
@@ -97,7 +98,7 @@ export default function PayrollWorkspace({ authHeader, showToast }) {
       const run = await adminApiRequest(`/payroll-runs/${runId}`, authHeader);
       setSelectedRun(run);
     } catch (requestError) {
-      setActionError(requestError.message || "Could not load payroll run.");
+      setActionError(friendlyMessage(requestError, "Could not load payroll run."));
       setSelectedRun(null);
     } finally {
       setDetailLoading(false);
@@ -130,7 +131,7 @@ export default function PayrollWorkspace({ authHeader, showToast }) {
       setSelectedRunId(String(run.id));
       showToast("Draft payroll run created.");
     } catch (requestError) {
-      setActionError(requestError.message || "Could not create payroll run.");
+      setActionError(friendlyMessage(requestError, "Could not create payroll run."));
     } finally {
       setSaving(false);
     }
@@ -158,7 +159,7 @@ export default function PayrollWorkspace({ authHeader, showToast }) {
       await reload();
       showToast("Payslip amounts saved.");
     } catch (requestError) {
-      setActionError(requestError.message || "Could not save payslip amounts.");
+      setActionError(friendlyMessage(requestError, "Could not save payslip amounts."));
     } finally {
       setSaving(false);
     }
@@ -181,7 +182,7 @@ export default function PayrollWorkspace({ authHeader, showToast }) {
       await reload();
       showToast(`Payroll run moved to ${nextStatus}.`);
     } catch (requestError) {
-      setActionError(requestError.message || "Could not update payroll status.");
+      setActionError(friendlyMessage(requestError, "Could not update payroll status."));
     } finally {
       setSaving(false);
     }

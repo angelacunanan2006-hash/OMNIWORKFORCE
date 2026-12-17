@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import Icon from "../shared/Icon";
 import { EASE_OUT, SPRING_SNAPPY } from "../shared/MotionPrimitives";
+import { friendlyMessage } from "../../utils/loadFailure";
 
 const TURNSTILE_SCRIPT_URL = "https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit";
 const API_BASE = "/api";
@@ -215,7 +216,7 @@ export default function TurnstileWidget({ token, setToken, resetSignal }) {
         if (controller.signal.aborted || err?.name === "AbortError") return;
         setChallenge(null);
         setStatus("error");
-        setError(err?.message || "Could not load verification challenge.");
+        setError(friendlyMessage(err, "Could not load verification challenge."));
       }
     },
     [setToken]
@@ -274,7 +275,7 @@ export default function TurnstileWidget({ token, setToken, resetSignal }) {
       if (controller.signal.aborted || err?.name === "AbortError") return;
       setToken("");
       setStatus("error");
-      setError(err?.message || "Verification failed. Click to retry.");
+      setError(friendlyMessage(err, "Verification failed. Click to retry."));
     }
   };
 

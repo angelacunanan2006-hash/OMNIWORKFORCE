@@ -13,6 +13,7 @@ import { useAiAttachments } from "./useAiAttachments";
 import SlashCommandMenu from "./SlashCommandMenu";
 import { getQuickActionCategories, getQuickActionsForRole, getStarterActionsForRole, getWelcomeTopics } from "./aiAgentCatalog";
 import "./AiAgentWorkspace.css";
+import { friendlyMessage } from "../../utils/loadFailure";
 
 // Same width as the matching rule in AiAgentWorkspace.css.
 const LIST_STAYS_OPEN_FROM = 1100;
@@ -82,7 +83,7 @@ export default function AiAgentWorkspace({
       try {
         files = await attachments.take();
       } catch (err) {
-        attachments.setError(err?.message || "Could not read the file.");
+        attachments.setError(friendlyMessage(err, "Could not read the file."));
         return;
       }
     }
@@ -176,7 +177,7 @@ export default function AiAgentWorkspace({
       showToast?.(`Escalated to Human Agent Desk (${ticket.ticket_code}).`);
       onEscalateToHuman?.(ticket.id);
     } catch (err) {
-      setError(err?.message || "Could not escalate to a human agent.");
+      setError(friendlyMessage(err, "Could not escalate to a human agent."));
     } finally {
       setEscalating(false);
     }

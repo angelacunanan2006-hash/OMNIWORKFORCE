@@ -13,6 +13,7 @@ import { useAiAttachments } from "./useAiAttachments";
 import SlashCommandMenu from "./SlashCommandMenu";
 import { getDashboardMeta, getQuickActionsForRole } from "./aiAgentCatalog";
 import "./AiAgentSideDock.css";
+import { friendlyMessage } from "../../utils/loadFailure";
 
 export default function AiAgentSideDock({
   open,
@@ -100,7 +101,7 @@ export default function AiAgentSideDock({
       try {
         files = await attachments.take();
       } catch (err) {
-        attachments.setError(err?.message || "Could not read the file.");
+        attachments.setError(friendlyMessage(err, "Could not read the file."));
         return;
       }
     }

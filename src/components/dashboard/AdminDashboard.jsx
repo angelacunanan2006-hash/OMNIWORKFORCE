@@ -16,6 +16,7 @@ import {
   staggerItem,
 } from "../shared/MotionPrimitives";
 import "../admin/AdminPortal.css";
+import { friendlyMessage } from "../../utils/loadFailure";
 
 function getInitials(name) {
   return (name || "?")
@@ -152,7 +153,7 @@ export default function AdminDashboard({ authHeader, showToast, role = ROLES.ADM
       showToast("Job posting created.");
       await postings.reload();
     } catch (error) {
-      setPostingError(error.message || "Could not create job posting.");
+      setPostingError(friendlyMessage(error, "Could not create job posting."));
     } finally {
       setSavingPosting(false);
     }
@@ -169,7 +170,7 @@ export default function AdminDashboard({ authHeader, showToast, role = ROLES.ADM
       await postings.reload();
       showToast(`Posting marked ${status.toLowerCase()}.`);
     } catch (error) {
-      setPostingError(error.message || "Could not update job posting.");
+      setPostingError(friendlyMessage(error, "Could not update job posting."));
     } finally {
       setUpdatingPosting("");
     }

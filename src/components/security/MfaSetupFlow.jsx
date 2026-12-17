@@ -7,6 +7,7 @@ import {
   recoveryCodesFileText,
 } from "../../utils/security";
 import "./security.css";
+import { friendlyMessage } from "../../utils/loadFailure";
 
 // Turn on two-step sign-in: start -> scan QR and confirm a code -> save recovery codes.
 // Used both inside the sign-in screen (forced for privileged roles) and in the Security dialog.
@@ -54,7 +55,7 @@ export default function MfaSetupFlow({ authHeader, account, forced = false, onDo
       setQr(image);
       setStep("scan");
     } catch (err) {
-      setError(err.message);
+      setError(friendlyMessage(err));
     } finally {
       setBusy(false);
     }
@@ -72,7 +73,7 @@ export default function MfaSetupFlow({ authHeader, account, forced = false, onDo
       setQr("");
       setStep("codes");
     } catch (err) {
-      setError(err.message);
+      setError(friendlyMessage(err));
       setCode("");
       codeRef.current?.focus();
     } finally {

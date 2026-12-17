@@ -57,6 +57,20 @@ The database tables are created and updated automatically on start (`backend/con
 safe to run repeatedly). The files in `backend/config/migrations/` are the same changes, for
 running by hand in the Supabase SQL editor on an older database.
 
+## Live updates and error messages
+
+- **Live updates.** The local server (`server.ts`) pushes new notifications, email, posts and chat messages over a live
+  connection (Socket.IO). The hosted site runs on Vercel functions, which cannot keep a connection open, so there the
+  page tries a few times and then falls back to asking for new notifications **once a minute** while the tab is showing (and
+  at once when the person comes back to the tab). A notice about new mail also refreshes the inbox. Posts, task lists and
+  chats on the hosted site refresh when their screen is opened again; true live chat there would need a hosted live-update service
+  (Supabase Realtime, Pusher or Ably).
+- **Plain error messages.** People never see the browser's own wording ("Failed to fetch dynamically imported module",
+  "Unexpected token '<'"). `src/utils/loadFailure.js` turns these into plain sentences. A screen whose files cannot be
+  downloaded (no signal, or the site was updated while the tab was open) shows a box with **Try again** and keeps the menu;
+  after an update the page reloads once by itself. A failure on the server answers "Something went wrong on our side"
+  with a short reference id that matches the server log.
+
 ## Who can do what
 
 | | Admin Office | Recruiters & HR | Recruitment | Payroll Officers | Agent/Employee |
@@ -189,22 +203,22 @@ docs/privacy.md     What personal data is held, retention, export and erase, bre
 
 ## Tests
 
-`npm test` runs two sets, 461 tests in all:
+`npm test` runs two sets, 480 tests in all:
 
-- **Server tests** (Node's test runner, 321 tests): unit tests plus end-to-end tests of the real Express
+- **Server tests** (Node's test runner, 326 tests): unit tests plus end-to-end tests of the real Express
   app over HTTP (sign-in, two-step login, lockout, session ending and server-side log-out, login timing, audit trail, rate limits, every
   role's BPO task list, payroll run steps, hiring approval, audit entries for the AI assistant,
   announcement and email attachments, who can see, open, delete and be notified about a private or department email, the AI email draft with a scripted model, backup and restore, the AI assistant's approval step with a
   scripted stand-in model, a stuck or slow Gemini model, saved AI chat history and attached files (including a file that tries
   to give the assistant orders), password-reset email, list limits, personal-data export and erase,
-  retention, request logging). One test checks that
+  retention, request logging, the version ledger including the index step). One test checks that
   **every API route** rejects a request with no sign-in, another sends odd ids, huge numbers, hidden
   characters and over-long text to **every route** as Admin and Employee and checks that none crashes with a 500, and another checks the role table above
   against the real server for every role.
-- **Screen tests** (Vitest + Testing Library, 140 tests): staying signed in after a refresh, the menu for each role, Main Board posting and
+- **Screen tests** (Vitest + Testing Library, 154 tests): staying signed in after a refresh, the menu for each role, Main Board posting and
   file rules, My Tasks and Team Tasks (for every role), Department Email (compose, the person choice and privacy note, Draft with AI, attachments,
   private replies, reading, starring), the day and night sign-in picture and how it reacts to the form, and the sign-in screen (human check, two-step code, recovery code, first-run
-  password, and that demo accounts never appear in a production build), the AI approval card, the AI
+  password, and that demo accounts never appear in a production build), the plain error boxes (a screen that cannot be downloaded can be tried again, an update reloads the page once), the once-a-minute notification check, the AI approval card, the AI
   History panel and file attachments, the chat list on the full AI page, the three-lines menu button
   and the account box, the role-specific welcome cards, the
   password-recovery screen, the "more rows exist" note and the personal-data panel. They render the real screens
@@ -216,17 +230,17 @@ Two more checks run in GitHub Actions on every push (see `.github/workflows/ci.y
   server (set `TEST_DATABASE_URL` to an empty database; it expects a fresh one each time). A second step
   runs the real backup and restore commands and compares every table of the copy with the original.
 - **Real browsers.** `npm run test:e2e` builds the site and drives it with Playwright in Chrome,
-  Firefox and Safari's engine (WebKit), on a desktop and on phone-sized screens (21 tests in each of
-  6 combinations; one of them, the laptop-size check, runs on desktop screens only): sign in as every role, work the task lists, review and approve a payroll run, open the main screens, email a file to
+  Firefox and Safari's engine (WebKit), on a desktop and on phone-sized screens (29 tests in each of
+  6 combinations; two of them, the laptop-size check and the sign-in picture check, run on desktop screens only): sign in as every role, work the task lists, review and approve a payroll run, open the main screens, email a file to
   another department and download it, ask the AI assistant a question with attached files and check that the
-  chat is saved, listed, reopened and deleted, check that a page refresh keeps the person signed in on the same screen and that log-out ends it, check that the AI page fits laptop-size windows without a scroll bar of its own, and check that nothing sticks out past the edge of a phone.
+  chat is saved, listed, reopened and deleted, check that a page refresh keeps the person signed in on the same screen and that log-out ends it, check that the AI page fits laptop-size windows without a scroll bar of its own, cut the connection while a screen opens and fake bad server answers (no technical words may show, Try again must work), and check that nothing sticks out past the edge of a phone.
   In these tests the real Google software library runs inside the server but sends its requests to a small
   pretend Gemini on the same computer (`scripts/fake-gemini.mjs`), so no key and no internet are needed and
   nothing outside the computer is called. Google's own model is the one part they cannot test.
   Locally run `npx playwright install` once first. The browser tests replace only the "I am human"
   puzzle with a stand-in (as the server tests do); everything else is the real code.
 
-The real-PostgreSQL run and the Chrome browser run (desktop, Android phone, small Android phone: 42 tests) were also done by hand
+The real-PostgreSQL run and the Chrome browser run (desktop, Android phone, small Android phone: 87 tests, 83 passed and 4 skipped on purpose) were also done by hand
 for this version. Firefox and WebKit run only in GitHub Actions.
 
 Accessibility was also checked by hand with axe-core (WCAG 2 A and AA) on 11 screens, including phone

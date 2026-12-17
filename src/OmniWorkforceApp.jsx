@@ -1,4 +1,6 @@
-import { lazy, Suspense, useEffect, useState } from "react";
+import { Suspense, useEffect, useRef, useState } from "react";
+import { lazyScreen } from "./utils/lazyScreen";
+import ErrorBoundary from "./components/shared/ErrorBoundary";
 import { AnimatePresence, MotionConfig, motion } from "motion/react";
 import LoginView from "./components/auth/LoginView";
 import PasswordRecoveryView from "./components/auth/PasswordRecoveryView";
@@ -20,29 +22,28 @@ import { ROLES, ALL_ROLES } from "./constants/roles";
 
 // Screens load on demand, so the first page (sign-in) downloads a small script instead of the
 // whole workspace. Each screen is fetched the first time someone opens it.
-const lazyNamed = (loader, name) => lazy(() => loader().then((module) => ({ default: module[name] })));
-const ReferralDashboard = lazy(() => import("./components/dashboard/ReferralDashboard"));
-const ApplicantsView = lazy(() => import("./components/dashboard/ApplicantsView"));
-const HRDashboard = lazy(() => import("./components/dashboard/HRDashboard"));
-const RecruitmentDashboard = lazy(() => import("./components/dashboard/RecruitmentDashboard"));
-const EmployeeDashboard = lazy(() => import("./components/dashboard/EmployeeDashboard"));
-const AdminDashboard = lazy(() => import("./components/dashboard/AdminDashboard"));
-const AgentTasksView = lazy(() => import("./components/tasks/AgentTasksView"));
-const AtsPipeline = lazy(() => import("./components/ats/AtsPipeline"));
-const OwnPayslips = lazy(() => import("./components/payroll/OwnPayslips"));
-const MainBoard = lazy(() => import("./components/mainboard/MainBoard"));
-const AnalyticsDashboard = lazy(() => import("./components/analytics/AnalyticsDashboard"));
-const AuditLogView = lazy(() => import("./components/security/AuditLogView"));
-const SecurityModal = lazy(() => import("./components/security/SecurityModal"));
-const GmailPanel = lazy(() => import("./components/mail/GmailPanel"));
-const AiAgentWorkspace = lazy(() => import("./components/agent/AiAgentWorkspace"));
-const HumanAgentWorkspace = lazy(() => import("./components/agent/HumanAgentWorkspace"));
+const ReferralDashboard = lazyScreen(() => import("./components/dashboard/ReferralDashboard"));
+const ApplicantsView = lazyScreen(() => import("./components/dashboard/ApplicantsView"));
+const HRDashboard = lazyScreen(() => import("./components/dashboard/HRDashboard"));
+const RecruitmentDashboard = lazyScreen(() => import("./components/dashboard/RecruitmentDashboard"));
+const EmployeeDashboard = lazyScreen(() => import("./components/dashboard/EmployeeDashboard"));
+const AdminDashboard = lazyScreen(() => import("./components/dashboard/AdminDashboard"));
+const AgentTasksView = lazyScreen(() => import("./components/tasks/AgentTasksView"));
+const AtsPipeline = lazyScreen(() => import("./components/ats/AtsPipeline"));
+const OwnPayslips = lazyScreen(() => import("./components/payroll/OwnPayslips"));
+const MainBoard = lazyScreen(() => import("./components/mainboard/MainBoard"));
+const AnalyticsDashboard = lazyScreen(() => import("./components/analytics/AnalyticsDashboard"));
+const AuditLogView = lazyScreen(() => import("./components/security/AuditLogView"));
+const SecurityModal = lazyScreen(() => import("./components/security/SecurityModal"));
+const GmailPanel = lazyScreen(() => import("./components/mail/GmailPanel"));
+const AiAgentWorkspace = lazyScreen(() => import("./components/agent/AiAgentWorkspace"));
+const HumanAgentWorkspace = lazyScreen(() => import("./components/agent/HumanAgentWorkspace"));
 const loadAdminPortal = () => import("./components/admin/AdminPortal");
-const AdminAtsSync = lazyNamed(loadAdminPortal, "AdminAtsSync");
-const AdminHrDashboard = lazyNamed(loadAdminPortal, "AdminHrDashboard");
-const AdminPayrollDashboard = lazyNamed(loadAdminPortal, "AdminPayrollDashboard");
-const AdminTeamMessenger = lazyNamed(loadAdminPortal, "AdminTeamMessenger");
-const AdminUsersPage = lazyNamed(loadAdminPortal, "AdminUsersPage");
+const AdminAtsSync = lazyScreen(loadAdminPortal, "AdminAtsSync");
+const AdminHrDashboard = lazyScreen(loadAdminPortal, "AdminHrDashboard");
+const AdminPayrollDashboard = lazyScreen(loadAdminPortal, "AdminPayrollDashboard");
+const AdminTeamMessenger = lazyScreen(loadAdminPortal, "AdminTeamMessenger");
+const AdminUsersPage = lazyScreen(loadAdminPortal, "AdminUsersPage");
 
 // Which screen is open is kept for this browser tab only, so a page refresh returns to the same screen.
 // It is saved with the account's email and role and used only for that same account.
@@ -112,9 +113,19 @@ export default function OmniWorkforceApp() {
 		}
 	}, [auth.loggedIn, auth.loggedInEmail, auth.role, activeNav, activeSubTab]);
 	const sidebarMenu = useSidebarMenu();
-	const { socket } = useSocket(auth.token);
-	const notificationsState = useNotifications(auth.token, auth.authHeader, socket, showToast);
+	const { socket, connected: socketConnected } = useSocket(auth.token);
+	// Without a live connection a notice about new mail also fetches the inbox (set below, once `emails` exists).
+	const onFreshNotification = useRef(() => {});
+	const notificationsState = useNotifications(auth.token, auth.authHeader, socket, showToast, {
+		socketConnected,
+		onFresh: (notification) => onFreshNotification.current(notification),
+	});
 	const emails = useEmails(auth.token, auth.authHeader, socket, auth.role, showToast);
+	useEffect(() => {
+		onFreshNotification.current = (notification) => {
+			if (notification.title === "New email") emails.refreshInbox();
+		};
+	}, [emails.refreshInbox]);
 	const board = useMainBoard(auth.token, auth.authHeader, socket, showToast);
 	const switchNavTab = (tab) => {
 		setActiveNav(tab);
@@ -289,6 +300,7 @@ export default function OmniWorkforceApp() {
 												animate="animate"
 												exit="exit"
 											>
+												<ErrorBoundary inline resetKey={activeViewKey}>
 												<Suspense fallback={<ViewFallback />}>
 												{activeNav === "main-dash" && (
 													<>
@@ -471,6 +483,7 @@ export default function OmniWorkforceApp() {
 													/>
 												)}
 												</Suspense>
+												</ErrorBoundary>
 											</motion.div>
 										</AnimatePresence>
 									</main>
@@ -523,14 +536,22 @@ export default function OmniWorkforceApp() {
 						onSend={handleSendEmail}
 					/>
 					{securityOpen && auth.loggedIn && (
-						<Suspense fallback={null}>
-							<SecurityModal
-								authHeader={auth.authHeader}
-								account={auth.loggedInEmail}
-								onClose={() => setSecurityOpen(false)}
-								showToast={showToast}
-							/>
-						</Suspense>
+						<ErrorBoundary
+							quiet
+							onError={(message) => {
+								showToast(message);
+								setSecurityOpen(false);
+							}}
+						>
+							<Suspense fallback={null}>
+								<SecurityModal
+									authHeader={auth.authHeader}
+									account={auth.loggedInEmail}
+									onClose={() => setSecurityOpen(false)}
+									showToast={showToast}
+								/>
+							</Suspense>
+						</ErrorBoundary>
 					)}
 					<Toast toasts={toasts} />
 				</div>

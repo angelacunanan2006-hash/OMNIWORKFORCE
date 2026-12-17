@@ -179,6 +179,11 @@ export default function useEmails(token, authHeader, socket, role, showToast) {
     [authHeader, showToast]
   );
 
+  // Fetches the inbox again (used when a new-email notice arrives without a live connection).
+  const refreshInbox = useCallback(() => {
+    load("inbox").catch(() => {});
+  }, [load]);
+
   const downloadAttachment = useCallback(
     async (emailId, attachment) => {
       if (!emailId || !attachment?.id) return;
@@ -255,6 +260,7 @@ export default function useEmails(token, authHeader, socket, role, showToast) {
     openEmail,
     toggleStar,
     sendEmail,
+    refreshInbox,
     draftWithAi,
     downloadAttachment,
     fetchAttachmentBlobUrl,

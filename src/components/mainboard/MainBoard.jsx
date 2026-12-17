@@ -7,6 +7,7 @@ import { formatFileSize } from "../../utils/mapEmail";
 import HumanAvatar from "../shared/HumanAvatar";
 import { ROLES } from "../../constants/roles";
 import { AnimatedBarFill, EASE_OUT, SPRING_SNAPPY } from "../shared/MotionPrimitives";
+import { friendlyMessage } from "../../utils/loadFailure";
 
 const TOP_HIRED_AGENTS = [
   { rank: 1, name: "Mark Mendoza", account: "Healthcare Voice", hires: 18, tier: "gold" },
@@ -339,7 +340,7 @@ export default function MainBoard({
     try {
       await downloadWithAuth(file.url, authHeader, file.name);
     } catch (error) {
-      showToast?.(error?.message || "Could not download the file.");
+      showToast?.(friendlyMessage(error, "Could not download the file."));
     } finally {
       setDownloadingKey("");
     }
@@ -376,7 +377,7 @@ export default function MainBoard({
         showToast?.("AI announcement draft ready for review.");
       }
     } catch (err) {
-      showToast?.(err?.message || "Could not draft announcement.");
+      showToast?.(friendlyMessage(err, "Could not draft announcement."));
     } finally {
       setDrafting(false);
     }

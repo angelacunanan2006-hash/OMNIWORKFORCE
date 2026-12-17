@@ -215,7 +215,7 @@ app.use((err, req, res, _next) => {
   }
   // The person sees a short reference they can quote; the log line with the same id has the detail.
   logEvent("error", "request.failed", describeRequestError(req, err, 500));
-  return res.status(500).json({ error: "Internal server error", requestId: req.id });
+  return res.status(500).json({ error: "Something went wrong on our side. Please try again in a moment.", requestId: req.id });
 });
 
 export default app;

@@ -6,6 +6,7 @@ import HumanAvatar from "../shared/HumanAvatar";
 import { ROLES } from "../../constants/roles";
 import { EASE_OUT, SPRING_SNAPPY } from "../shared/MotionPrimitives";
 import "./AiAgentSideDock.css";
+import { friendlyMessage } from "../../utils/loadFailure";
 
 const DEPARTMENTS = [
   "HR & People Ops",
@@ -154,7 +155,7 @@ export default function HumanAgentSideDock({
       });
       setError("");
     } catch (err) {
-      setError(err?.message || "Could not load Human Agent Desk.");
+      setError(friendlyMessage(err, "Could not load Human Agent Desk."));
     } finally {
       setLoading(false);
     }
@@ -176,7 +177,7 @@ export default function HumanAgentSideDock({
       }
       setError("");
     } catch (err) {
-      setError(err?.message || "Could not load messages.");
+      setError(friendlyMessage(err, "Could not load messages."));
     } finally {
       setMessagesLoading(false);
     }
@@ -268,7 +269,7 @@ export default function HumanAgentSideDock({
         );
       }
     } catch (err) {
-      setError(err?.message || "Could not send message.");
+      setError(friendlyMessage(err, "Could not send message."));
     } finally {
       setSending(false);
     }
@@ -292,7 +293,7 @@ export default function HumanAgentSideDock({
       if (Array.isArray(data.messages)) setMessages(data.messages);
       showToast?.(`Claimed ${selectedTicket.ticket_code}.`);
     } catch (err) {
-      setError(err?.message || "Could not claim session.");
+      setError(friendlyMessage(err, "Could not claim session."));
     } finally {
       setClaiming(false);
     }
@@ -323,7 +324,7 @@ export default function HumanAgentSideDock({
       setSelectedTicketId(String(ticket.id));
       showToast?.(`Opened live Human Agent session ${ticket.ticket_code}.`);
     } catch (err) {
-      setError(err?.message || "Could not open live request.");
+      setError(friendlyMessage(err, "Could not open live request."));
     } finally {
       setCreating(false);
     }

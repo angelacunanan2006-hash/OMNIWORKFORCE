@@ -1,5 +1,6 @@
 import { useState } from "react";
 import Icon from "../shared/Icon";
+import { friendlyMessage } from "../../utils/loadFailure";
 
 const API_BASE = "/api";
 
@@ -27,7 +28,7 @@ export default function PasswordRecoveryView({ token = "", onBack }) {
       if (!response.ok) throw new Error(result.error || "Could not request a password reset.");
       setMessage(result.message);
     } catch (requestError) {
-      setError(requestError.message || "Could not reach the server. Please try again.");
+      setError(friendlyMessage(requestError, "Could not reach the server. Please try again."));
     } finally {
       setSubmitting(false);
     }
@@ -53,7 +54,7 @@ export default function PasswordRecoveryView({ token = "", onBack }) {
       setComplete(true);
       setMessage(result.message);
     } catch (requestError) {
-      setError(requestError.message || "Could not reach the server. Please try again.");
+      setError(friendlyMessage(requestError, "Could not reach the server. Please try again."));
     } finally {
       setSubmitting(false);
     }

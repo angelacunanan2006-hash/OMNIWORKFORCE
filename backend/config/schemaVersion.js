@@ -21,6 +21,7 @@ export const SCHEMA_STEPS = [
   { version: 11, name: "011_ai_conversations" },
   { version: 12, name: "012_revoked_sessions" },
   { version: 13, name: "013_direct_emails" },
+  { version: 14, name: "014_mail_and_notification_indexes" },
 ];
 
 export const EXPECTED_SCHEMA_VERSION = SCHEMA_STEPS[SCHEMA_STEPS.length - 1].version;

@@ -9,6 +9,7 @@ import {
   staggerItem,
 } from "../shared/MotionPrimitives";
 import "./AnalyticsDashboard.css";
+import { friendlyMessage } from "../../utils/loadFailure";
 
 function formatPeso(amount) {
   return `₱${Math.round(Number(amount) || 0).toLocaleString("en-PH")}`;
@@ -42,7 +43,7 @@ export default function AnalyticsDashboard({ authHeader, role, showToast }) {
       }
       setData(json);
     } catch (err) {
-      setError(err?.message || "Could not load workforce analytics.");
+      setError(friendlyMessage(err, "Could not load workforce analytics."));
     } finally {
       setLoading(false);
     }
@@ -72,7 +73,7 @@ export default function AnalyticsDashboard({ authHeader, role, showToast }) {
       setAiBrief(json);
       showToast?.("AI executive analysis updated.");
     } catch (err) {
-      showToast?.(err?.message || "Could not generate AI analysis.");
+      showToast?.(friendlyMessage(err, "Could not generate AI analysis."));
     } finally {
       setAiLoading(false);
     }

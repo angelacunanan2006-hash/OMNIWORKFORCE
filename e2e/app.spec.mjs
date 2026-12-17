@@ -301,6 +301,39 @@ test.describe("signed in", () => {
   });
 });
 
+// A phone loses its signal, or the server has a bad moment: people must read plain words, never the browser's own.
+const TECHNICAL_WORDS = /dynamically imported|failed to fetch|networkerror|unexpected token|not valid json|typeerror|undefined|\[object|<html|bad gateway|internal server error/i;
+
+test("a dropped connection while opening a screen shows a plain message, keeps the menu, and Try again works", async ({ page }) => {
+  await signInAndWait(page, "employee");
+  await page.context().setOffline(true);
+  await openScreen(page, "Own Payslip Details");
+  const box = page.locator("#appView").getByRole("alert");
+  await expect(box).toContainText("This screen could not be loaded. Check your internet connection and try again.");
+  expect(await page.locator("#appView").innerText()).not.toMatch(TECHNICAL_WORDS);
+  await expect(page.getByRole("button", { name: "My Tasks" }).first()).toBeVisible(); // the menu is still there
+  await page.context().setOffline(false);
+  await box.getByRole("button", { name: "Try again" }).click();
+  await expect(box).toHaveCount(0);
+  await expect(page.locator("#appView")).toContainText(/payslip/i);
+});
+
+for (const [label, status, contentType, body] of [
+  ["a gateway page", 502, "text/html", "<html><body>502 Bad Gateway</body></html>"],
+  ["a timeout text", 504, "text/plain", "An error occurred with your deployment FUNCTION_INVOCATION_TIMEOUT"],
+  ["an answer that is not JSON", 200, "text/html", "<html>hi</html>"],
+]) {
+  test(`when the server answers with ${label}, no screen shows technical words`, async ({ page }) => {
+    await signInAndWait(page, "admin");
+    await page.route("**/api/**", (route) => route.fulfill({ status, contentType, body }));
+    for (const name of ["Team Tasks", "Users & Profiles Directory", "Main Board Feed", "Department Email", "Data & AI Analytics"]) {
+      await openScreen(page, name);
+      await page.waitForTimeout(700);
+      expect(await page.locator("#appView").innerText(), name).not.toMatch(TECHNICAL_WORDS);
+    }
+  });
+}
+
 // Each role opens its main screens; nothing may throw, and every screen must fit the screen width.
 const ROLE_SCREENS = [
   ["employee", ["My Tasks", "Own Payslip Details", "Main Board Feed", "Department Email", "Team Messenger", "Human Agent", "AI Agent"]],

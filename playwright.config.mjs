@@ -14,7 +14,8 @@ const chromePath = process.env.E2E_CHROME_PATH;
 const chromeLaunch = chromePath ? { executablePath: chromePath, args: ["--no-sandbox"] } : {};
 
 // Every project gets its own "visitor address", so the sign-in rate limit (30 tries per 15 minutes)
-// is counted per project and one project's sign-ins never use up another's.
+// is counted per project and one project's sign-ins never use up another's. Each sign-in made through
+// e2e/helpers.mjs then switches to a fresh address of its own, so a long run never reaches the limit.
 const visitor = (n) => ({ "x-forwarded-for": `10.20.30.${n}` });
 
 export default defineConfig({

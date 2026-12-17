@@ -76,7 +76,7 @@ test("a server error gives the person a reference, and the log line carries the 
   }
   assert.equal(res.status, 500);
   const body = await res.json();
-  assert.equal(body.error, "Internal server error");
+  assert.equal(body.error, "Something went wrong on our side. Please try again in a moment.");
   assert.equal(body.requestId, res.headers.get("x-request-id"));
 
   const line = captured.map((l) => { try { return JSON.parse(l); } catch { return null; } }).find((l) => l?.event === "request.failed");

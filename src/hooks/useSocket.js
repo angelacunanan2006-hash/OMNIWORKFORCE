@@ -19,7 +19,9 @@ export default function useSocket(token) {
       return;
     }
 
-    const nextSocket = io(SOCKET_URL, { auth: { token }, reconnection: true });
+    // The hosted site (Vercel functions) cannot hold a live connection, so on it every attempt fails. A few tries are
+    // enough: the notification check in useNotifications takes over whenever `connected` is false.
+    const nextSocket = io(SOCKET_URL, { auth: { token }, reconnection: true, reconnectionAttempts: 5 });
     setSocket(nextSocket);
 
     nextSocket.on("connected", () => setConnected(true));

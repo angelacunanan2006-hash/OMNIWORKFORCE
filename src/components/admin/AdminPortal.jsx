@@ -10,6 +10,7 @@ import CandidateContactModal from "../dashboard/CandidateContactModal";
 import "./AdminPortal.css";
 import PayrollWorkspace from "../payroll/PayrollWorkspace";
 import BpoPayrollOverview from "../payroll/BpoPayrollOverview";
+import { friendlyMessage } from "../../utils/loadFailure";
 
 const CANDIDATE_STAGES = [
   "Pending Application",
@@ -153,7 +154,7 @@ export function AdminUsersPage({
       showToast("Account created.");
       await reload();
     } catch (requestError) {
-      setCreateError(requestError.message || "Could not create account.");
+      setCreateError(friendlyMessage(requestError, "Could not create account."));
     } finally {
       setSaving(false);
     }
@@ -172,7 +173,7 @@ export function AdminUsersPage({
       showToast(`Updated role for ${selectedUser.email} to ${editRole}.`);
       await reload();
     } catch (requestError) {
-      setProfileError(requestError.message || "Could not update user role.");
+      setProfileError(friendlyMessage(requestError, "Could not update user role."));
     } finally {
       setProfileSaving(false);
     }
@@ -194,7 +195,7 @@ export function AdminUsersPage({
       setResetPasswordValue("");
       showToast(`Password reset for ${selectedUser.email}.`);
     } catch (requestError) {
-      setProfileError(requestError.message || "Could not reset password.");
+      setProfileError(friendlyMessage(requestError, "Could not reset password."));
     } finally {
       setProfileSaving(false);
     }
@@ -412,7 +413,7 @@ export function AdminHrDashboard({ authHeader, showToast }) {
         setSelectedCandidate((prev) => (prev ? { ...prev, ...updated } : null));
       }
     } catch (requestError) {
-      setActionError(requestError.message || "Could not update candidate stage.");
+      setActionError(friendlyMessage(requestError, "Could not update candidate stage."));
     } finally {
       setUpdating("");
     }
@@ -739,7 +740,7 @@ export function AdminTeamMessenger({ authHeader, loggedInEmail = "", socket, col
       setChatError("");
       return rows;
     } catch (requestError) {
-      setChatError(requestError.message || "Could not load conversations.");
+      setChatError(friendlyMessage(requestError, "Could not load conversations."));
       return [];
     } finally {
       setConversationLoading(false);
@@ -755,7 +756,7 @@ export function AdminTeamMessenger({ authHeader, loggedInEmail = "", socket, col
       await adminApiRequest(`/conversations/${conversationId}/read`, authHeader, { method: "PATCH" });
       await loadConversations();
     } catch (requestError) {
-      setChatError(requestError.message || "Could not load conversation messages.");
+      setChatError(friendlyMessage(requestError, "Could not load conversation messages."));
     } finally {
       setMessagesLoading(false);
     }
@@ -777,7 +778,7 @@ export function AdminTeamMessenger({ authHeader, loggedInEmail = "", socket, col
         setMessages((items) => items.some((item) => String(item.id) === String(message.id)) ? items : [...items, message]);
         adminApiRequest(`/conversations/${message.conversation_id}/read`, authHeader, { method: "PATCH" })
           .then(() => loadConversations())
-          .catch((requestError) => setChatError(requestError.message || "Could not update message status."));
+          .catch((requestError) => setChatError(friendlyMessage(requestError, "Could not update message status.")));
       } else {
         loadConversations();
       }
@@ -829,7 +830,7 @@ export function AdminTeamMessenger({ authHeader, loggedInEmail = "", socket, col
       await loadConversations();
       selectConversation(conversation);
     } catch (requestError) {
-      setChatError(requestError.message || "Could not start conversation.");
+      setChatError(friendlyMessage(requestError, "Could not start conversation."));
     }
   };
 
@@ -852,7 +853,7 @@ export function AdminTeamMessenger({ authHeader, loggedInEmail = "", socket, col
       await loadConversations();
       selectConversation(conversation);
     } catch (requestError) {
-      setChatError(requestError.message || "Could not create group conversation.");
+      setChatError(friendlyMessage(requestError, "Could not create group conversation."));
     } finally {
       setCreatingGroup(false);
     }
@@ -872,7 +873,7 @@ export function AdminTeamMessenger({ authHeader, loggedInEmail = "", socket, col
       setMessageBody("");
       await loadConversations();
     } catch (requestError) {
-      setChatError(requestError.message || "Could not send message.");
+      setChatError(friendlyMessage(requestError, "Could not send message."));
     } finally {
       setSending(false);
     }

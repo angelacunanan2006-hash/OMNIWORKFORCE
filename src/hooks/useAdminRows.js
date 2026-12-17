@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { friendlyMessage } from "../utils/loadFailure";
 
 const API_BASE = "/api";
 
@@ -46,7 +47,7 @@ export function useAdminRows(path, authHeader) {
       setRows(data);
       setTotal(reportedTotal);
     } catch (requestError) {
-      setError(requestError.message || "Could not load data.");
+      setError(friendlyMessage(requestError, "Could not load data."));
     } finally {
       setLoading(false);
     }

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { describeAuditAction, describeAuditDetails, describeOutcome } from "../../utils/security";
 import "./security.css";
+import { friendlyMessage } from "../../utils/loadFailure";
 
 const PAGE_SIZE = 50;
 
@@ -31,7 +32,7 @@ export default function AuditLogView({ authHeader }) {
         setRows((current) => (cursor ? [...current, ...data.logs] : data.logs));
         setNextCursor(data.logs.length === PAGE_SIZE ? data.nextCursor : null);
       } catch (err) {
-        setError(err.message);
+        setError(friendlyMessage(err));
       } finally {
         setLoading(false);
       }
